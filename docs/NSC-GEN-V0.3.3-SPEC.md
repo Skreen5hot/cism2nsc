@@ -378,7 +378,7 @@ interface Mapped {
 | Module | File | Exports | Depends on |
 | --- | --- | --- | --- |
 | ids | `src/ids.mjs` | `encodeId(nodeId: string) -> string`; `isProfileName(name: string) -> boolean`; `propertyStep(name: string) -> string \| null` (null when the name holds U+0000 to U+001F or an unpaired surrogate); `isWellFormed(s: string) -> boolean` (false when `s` holds an unpaired surrogate); `writeNodeId(nodeId: string) -> string` (FR-57) | none |
-| context | `src/context.mjs` | `resolveContext(context: unknown) -> { ctx: Ctx } \| { error: GenError }`; `checkCism(cism: unknown) -> GenError \| null`; `sourceFormat(cism: object) -> "csv" \| "json"` | none |
+| context | `src/context.mjs` | `resolveContext(context: unknown) -> { ctx: Ctx } \| { error: GenError }`; `checkCism(cism: unknown) -> GenError \| null`; `sourceFormat(cism: object) -> "csv" \| "json"` | ids |
 | record-set | `src/record-set.mjs` | `selectRecordSet(cism: object, recordSet: string \| null) -> RecordSet \| { error: GenError }` | ids |
 | mapping | `src/mapping.mjs` | `mapAttributes(recordNode: object, format: "csv" \| "json", sampleSize: number, csv: { renamedHeaders: { column: number, header: string, name: string }[] } \| null) -> Mapped \| { error: GenError }` | ids |
 | identity | `src/identity.mjs` | `applyIdentity(mapped: Mapped, sampleSize: number, ctx: Ctx) -> { identity: object, attributes: object[], decisions: object[] } \| { error: GenError }`. It returns new attribute objects and does not change `mapped` | none |
@@ -392,11 +392,11 @@ Which module owns which requirement:
 | Module | Requirements |
 | --- | --- |
 | ids | FR-15, FR-22, FR-57 |
-| context | FR-2, FR-3, FR-4 |
+| context | FR-2, FR-3, FR-4, and the `csv` check of FR-34 (an `E01` in the CISM step of FR-9) |
 | record-set | FR-10 to FR-18 |
 | mapping | FR-20 to FR-32, FR-35, FR-50, FR-51 |
 | identity | FR-40 to FR-43 |
-| assemble | FR-33, FR-34, FR-52, FR-53, FR-54 except `contractSha256`, FR-56, and the fixed members of §6 |
+| assemble | FR-33, FR-34 except its `csv` check, FR-52, FR-53, FR-54 except `contractSha256`, FR-56, and the fixed members of §6 |
 | nsc-gen | FR-1, FR-5 to FR-9, FR-54's `contractSha256`, FR-55, FR-60 to FR-63 |
 | cli | FR-80 to FR-82 |
 | playground | FR-70 to FR-79 |
