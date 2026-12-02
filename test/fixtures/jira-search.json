@@ -1,0 +1,1 @@
+{"startAt":0,"total":2,"issues":[{"key":"A-1","fields":{"summary":"Login fails","resolution":null,"labels":["auth","ui"],"assignee":{"accountId":"u1"},"components":[{"id":"10","name":"Web"}]}},{"key":"A-2","fields":{"summary":"Slow report","resolution":null,"labels":[],"assignee":null,"components":[]}}]}
