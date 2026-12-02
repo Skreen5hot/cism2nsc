@@ -1,0 +1,754 @@
+# CISM-to-NSC Service Specification (NSC-GEN) v0.3
+
+Dec 2, 2026 · @Aaron Damiano
+
+**Status:** Decisions G1 to G7 ratified by the architect on 2026-12-02. **Edition:** build edition, prepared for an IntegratedAgent build loop. **Open:** one question for the architect (Q1, §13). **Repository:** `Skreen5hot/cism2nsc`.
+
+NSC-GEN turns a BIBSS structural model (CISM) into a Normalized Source Contract that is valid and ready for execution, with no human input required. It does not change BIBSS, the NSC validator or SchemaAlignment.
+
+**What v0.3 changes from v0.2.** No mapping rule changes. v0.3 states what a building agent would otherwise have to guess. Two worked examples were assembled by hand from the rules and pass the built validator as valid and ready; writing them found the gaps closed below.
+
+| Change | Where | Why |
+| --- | --- | --- |
+| The workspace, the module plan and every module's exports with return types are stated | Front matter, §11 | An agent building one module sees its dependencies only through their signatures |
+| Two worked examples, which are also the T-1 and T-2 fixtures | Annex A, Annex B, §12.1 | They fix every member of a contract. T-1 and T-2 no longer wait for the prototype |
+| `defaultStringOperations` holds operation objects: `[{ "operation": "trim" }]` | FR-29 | The schema requires objects, not the bare name |
+| Members the specification does not name are absent | FR-33 | For example, no artifact `encoding` and no collection `name` |
+| `omitted` also lists the members of `N01` | FR-52 | P3: everything left out is listed in the contract. v0.2 left envelope members out of the contract |
+| The context is checked fully: lower-case digest, RFC 3339 time, string members | FR-2 | An upper-case digest would change `contractId`; a malformed time fails the schema and became `E99` |
+| Errors are checked in a stated order | FR-9 | "The first that applies" needs an order |
+| `NSCGen.build` is `nsc-gen/1.0.0` | §4, FR-54 | Expected contracts carry it in `generatorVersion` |
+| Nothing from the CISM's `generatedAt`, `config` or `inputHash` reaches the contract | FR-56 | BIBSS reads the clock. P5 holds only if NSC-GEN ignores what it read |
+| A column locator is the trimmed header | FR-24 | BIBSS trims headers; NSC matches a `column` locator after trimming (NSC-VAL v0.3, Annex B). They agree |
+| T-12 defines "present" | §12.2 | `$.fields.labels[*]` selects nothing in a record whose `labels` is `[]`, though the member is present |
+| The playground fetches its two fixtures, as the validator's does, and follows the validator's v0.3.2 playground rules | FR-70 to FR-79 | v0.2 forbade network requests and also loaded fixtures |
+| A third request to BIBS: record the CSV delimiter | §15, Q1 | BIBSS detects `;` and tab delimiters but the CISM does not say which it found |
+
+**How to read identifiers.**
+
+| Form | Means | Example |
+| --- | --- | --- |
+| `§N.M` | Section N.M of this document | `§5` |
+| `FR-n` | One atomic requirement | `FR-40` |
+| `T-n` | One conformance test group (§12) | `T-6` |
+| `NSC-GEN-Enn`, `NSC-GEN-Nnn` | An error or notice code in a result (§9) | `NSC-GEN-N08` |
+| `NSC-Xnn` | A diagnostic of the NSC validator | `NSC-R09` |
+
+Requirement numbers: 1 to 9 the interface, 10 to 18 record sets, 20 to 33 mapping, 40 to 43 identity, 50 to 56 evidence and provenance, 60 to 63 the result, 70 to 79 the playground, 80 to 82 the command line.
+
+**What is already in the workspace and MUST NOT be rebuilt.**
+
+| Path | What it is |
+| --- | --- |
+| `vendor/bibss/` | BIBSS v1.6, copied unchanged from `Skreen5hot/BIBS` at commit `2c44ccb`: the 17 files of `src/` and `vendor/papaparse.mjs`, at the same relative paths. `vendor/bibss/src/bibss.mjs` exports `BIBSS`, with `infer(input: string \| Uint8Array, config?: object) -> { cism: object \| null, diagnostics: object[] }` |
+| `vendor/nsc-validator/` | The NSC validator, spec v0.3.2, copied unchanged from `Skreen5hot/nsc` at commit `44494fb`: the 14 files of `src/` and `vendor/nsc-schema-validate.mjs`, `vendor/sha256.mjs`, at the same relative paths. Used exports: `NSCValidator` from `src/nsc-validator.mjs`, with `validate(input) -> ValidationReport` and `hash(contract: object) -> string`; `canonicalize(value) -> string` from `src/jcs.mjs`; `sha256Hex(bytes: Uint8Array) -> string` from `vendor/sha256.mjs` |
+| `vendor/PROVENANCE.md` | The source, commit and SHA-256 of every vendored file |
+| `test/run.mjs`, `test/_assert.mjs` | The test runner, copied from `Skreen5hot/nsc`. It runs every `test/*.test.mjs` |
+| `test/jsonpath-eval.mjs` | A test-only evaluator of the NSC JSONPath profile, used by T-12. Not part of the library |
+| `test/fixtures/` | `teams.csv`, `jira-search.json` and their expected contracts `teams.contract.json`, `jira-search.contract.json` (§12.1) |
+| `test/<module>.test.mjs` | One pinned test per module of §11. Read-only |
+| `test/acceptance.test.mjs` | The pinned acceptance test (§12.3). Read-only |
+
+The library code imports only from `vendor/` and `src/`. It does not import from `test/`.
+
+---
+
+## 1. Purpose and scope
+
+NSC-GEN is a mechanical transcription. It writes down what BIBSS observed in the form the NSC schema requires, and it decides nothing about meaning.
+
+| In scope | Out of scope |
+| --- | --- |
+| One source artifact: one CSV file or one JSON document | Several artifacts in one contract |
+| One record set, one entity, its attributes | Splitting a source into several linked entities |
+| Paths become locators, type counts become evidence | Detecting dates, URIs, keys or references |
+| Safe defaults for identity, absence and cardinality | Renaming, labelling or mapping to an ontology |
+| Reporting what a person may want to refine, such as multi-line cells | Making that refinement, such as a `split` |
+| A self-check with the NSC validator before returning | Reading declared schemas such as the Jira fields call |
+
+The output is a starting contract. A person or a later service may sharpen it: name the key, split a multi-valued cell, mark a date. Each of those is a recorded decision on top of this contract, not part of generating it.
+
+## 2. Place in the pipeline
+
+NSC-GEN sits between BIBSS and the Semantic Data Dictionary, and it calls the NSC validator on its own output.
+
+1. Raw data (CSV or JSON) goes to BIBSS, which returns a CISM.
+2. **NSC-GEN** takes the CISM and facts about the source file, and returns an NSC.
+3. The NSC validator checks that NSC. NSC-GEN runs this itself as its exit check.
+4. The Semantic Data Dictionary service takes the NSC.
+
+| Dependency | Version | How it is used |
+| --- | --- | --- |
+| BIBSS | v1.6 (`Skreen5hot/BIBS` commit `2c44ccb`), vendored | Called in-process by `fromSource`. Not needed by `generate` |
+| NSC validator | v0.3.2 (`Skreen5hot/nsc` commit `44494fb`), vendored | `validate` for the exit check, `hash` for the contract digest, `canonicalize` for `serialize`, `sha256Hex` for the source digest |
+| NSC schema | v1.0 draft 3 | Bound through the validator. NSC-GEN holds no copy |
+
+NSC-GEN reads the in-memory CISM that `BIBSS.infer` returns. Since v1.6 the output of BIBSS's `cism` adapter carries `sampling`, but it still leaves out `inputSource`, so NSC-GEN refuses it (FR-3). That refusal is lifted if BIBS adopts request 1 of §15.
+
+The library runs on Node.js 20 and 22 and in current browsers.
+
+## 3. Principles
+
+| # | Principle | Consequence |
+| --- | --- | --- |
+| P1 | **Transcribe, do not judge.** | Kinds come from BIBSS's resolved type and nothing else. A column of ZIP codes that BIBSS typed as string stays a string. A cell with line breaks stays one string |
+| P2 | **Never assert an obligation from an observation.** | A field present in every sampled record is still `min: 0`. The evidence carries the count |
+| P3 | **Never drop data silently.** | Nested structure the contract cannot express flat is carried whole. Anything left out is listed in the result and in the contract |
+| P4 | **Default acceptance reaches the end.** | With no options, any contract returned is valid and ready (decision D9 of the validator spec) |
+| P5 | **Deterministic and pure.** | Same CISM and context give the same bytes. No clock, no randomness, no network, no file access in the library |
+| P6 | **Edge-canonical.** | The library runs unchanged in a browser and in Node.js, with no runtime dependency beyond the vendored files |
+
+## 4. Interface
+
+`src/nsc-gen.mjs` exports one object. Every function is synchronous and never throws.
+
+```typescript
+export const NSCGen: {
+  generate(cism: object, context: Context): Result
+  fromSource(input: Uint8Array | string, options: SourceOptions): Result
+  serialize(contract: object): string   // RFC 8785 canonical form (FR-55)
+  readonly build: "nsc-gen/1.0.0"
+}
+
+interface Context {
+  name: string          // file name of the source artifact
+  sha256: string        // SHA-256 of the complete source bytes, 64 lower-case hex characters
+  generatedAt: string   // RFC 3339 date-time, supplied by the caller
+  system?: string       // default "unknown"
+  contractId?: string   // default "nsc:gen:" + first 16 hex characters of sha256
+  entityName?: string   // default "row" for CSV, "record" for JSON
+  recordSet?: string    // CISM node id; overrides section 5
+  key?: string          // attribute name; overrides section 7
+  decidedBy?: string    // recorded with an override; default "caller"
+}
+
+type SourceOptions = Omit<Context, "sha256"> & { sample?: boolean }
+
+interface Notice { code: string, message: string, items?: string[] }
+
+interface Result {
+  ok: boolean
+  contract: object | null        // null whenever ok is false
+  report: object | null          // the validator's report on the contract, when the exit check ran
+  notices: Notice[]              // section 9
+  error: { code: string, message: string } | null
+  bibssDiagnostics?: object[]    // fromSource only
+}
+```
+
+| Req | Requirement |
+| --- | --- |
+| FR-1 | `generate` MUST be a pure function of its two arguments. It MUST NOT read the clock; `generatedAt` comes from the context. It MUST NOT modify either argument. |
+| FR-2 | `generate` MUST return error `NSC-GEN-E02` when the context is not a plain object, or `name` is not a non-empty string, or `sha256` does not match `^[0-9a-f]{64}$`, or `generatedAt` does not match `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z\|[+-]\d{2}:\d{2})$`, or an optional member is present and is not a non-empty string, or `contractId` is present and does not match the schema's `stableId` pattern `^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$`. |
+| FR-3 | `generate` MUST return `NSC-GEN-E01` when the CISM is not an object, or its `version` is not `"1.6"`, or it has no `root` node, no `inputSource`, or no `sampling` member. Supporting a later CISM version is a change to this specification. |
+| FR-4 | The source format is `csv` when `cism.inputSource` is `"csv"`, otherwise `json`. |
+| FR-5 | `fromSource` MUST compute the SHA-256 of the complete input bytes with `sha256Hex` (a string is encoded as UTF-8 first), call `BIBSS.infer`, and pass the CISM to `generate` with `sha256` added to the options. |
+| FR-6 | `fromSource` MUST disable BIBSS sampling by passing `sampleSize: Number.MAX_SAFE_INTEGER`, unless `sample` is `true`, in which case BIBSS's default applies. It passes no other BIBSS configuration. |
+| FR-7 | When BIBSS returns no CISM, `fromSource` MUST return `NSC-GEN-E08` and pass BIBSS's diagnostics through in `bibssDiagnostics`. When it returns a CISM, `bibssDiagnostics` holds its diagnostics too. |
+| FR-8 | Neither function may throw. An unexpected exception is returned as `NSC-GEN-E99`. |
+| FR-9 | `generate` checks in this order and stops at the first error: the context (E02); the CISM (E01); the record set (E03, E04, and E01 under FR-18); the attributes (E06, E05); the identity (E07, E09); the exit check (E99). |
+
+## 5. Record-set selection
+
+The record set is the one CISM object node whose instances are the records. It becomes the contract's single collection and single entity.
+
+| Source shape | Record node | Collection locator |
+| --- | --- | --- |
+| CSV | The root | `rows`, `*` |
+| JSON array of objects | The root | `jsonpath`, `$[*]` |
+| JSON object holding one array of objects (a Jira search response) | That array's item node | `jsonpath`, `$.issues[*]` |
+| JSON object with no array of objects | The root, as a single record | `jsonpath`, `$` |
+
+| Req | Requirement |
+| --- | --- |
+| FR-10 | For CSV the record node is the root. A root that is not an object node is `NSC-GEN-E03`. |
+| FR-11 | For JSON with `inputSource` of `json-array` and no `recordSet`, the record node is the root. A root that is not an object node is `NSC-GEN-E03`. A scalar root (`json-value`) is `NSC-GEN-E03`. |
+| FR-12 | For JSON with `inputSource` of `json-object` and no `recordSet`, the candidates are the root's properties whose target is an array with an object item node. With no candidate, the root is the record node. With one, its item node is. With several, the candidate with the most items (`itemType.occurrences`) is chosen, the first in CISM order on a tie, and notice `NSC-GEN-N03` lists the item node ids of them all. |
+| FR-13 | `recordSet`, when given, MUST be the id of an object node reached from the root through properties and array items only. Anything else is `NSC-GEN-E04`. It is not available for CSV: a `recordSet` with a CSV CISM is `NSC-GEN-E04`. |
+| FR-14 | The collection expression is `$`, then `[*]` when `inputSource` is `json-array`, then one step per edge on the path to the record node: a property step (FR-15) or `[*]` for an array item. |
+| FR-15 | A property step is `.name` when the name matches the `name` rule of the NSC JSONPath profile (NSC-VAL v0.3.2 §13.1: a first character that is an ASCII letter, `_` or at or above U+0080, then those or ASCII digits), otherwise `['name']` with `\` and `'` each escaped by a backslash. A name holding a character from U+0000 to U+001F cannot be written in the profile: on the path to the record node that is `NSC-GEN-E04`. |
+| FR-16 | When the record node is not the root, notice `NSC-GEN-N01` MUST list the ids of the root's properties' target nodes that are not on the path to it. These are envelope members such as `startAt` and `total`. |
+| FR-17 | The sample size is the record node's `occurrences` minus its `nullCount`. |
+| FR-18 | When the record node is the root, its `occurrences` MUST equal `cism.sampling.sampleSize`. Otherwise the CISM is inconsistent and the result is `NSC-GEN-E01`. |
+
+Only top-level arrays are candidates. A record set deeper in the document, such as `#/issues/[]/fields/components/[]`, is reachable with `recordSet`.
+
+FR-18 compares `occurrences`, not the sample size of FR-17: a null element of a root array, as in `[null, {"a": 1}]`, is a value BIBSS examined but not a record. When the record node is not the root, `sampling` counts root values, not records (a JSON object is one root value), and no comparison applies.
+
+A CISM node id is the string in the node's `id` member, such as `#`, `#/Team ID` or `#/issues/[]/fields/labels/[]`. NSC-GEN never builds one; it only reads them.
+
+## 6. Mapping rules
+
+Each member of the record node becomes at most one attribute. Nested objects are flattened into the same entity; nested lists of structures are carried whole.
+
+| CISM member of the record | NSC attribute | Example locator |
+| --- | --- | --- |
+| Primitive: string, integer, number, boolean | Kind `string`, `integer`, `decimal`, `boolean`; max 1 | `$.key`, column `Team ID` |
+| Primitive that was always null (`primitiveType` `null`) | Left out |  |
+| Object with properties | None for the object. Its members are mapped in turn, with the longer path | `$.fields.assignee.accountId` |
+| Object with no properties | Left out |  |
+| Array of primitives | One attribute, kind from the item type, max `*` | `$.fields.labels[*]` |
+| Array that was always empty (`itemType` null), or whose items were always null | Left out |  |
+| Array of objects, of arrays, or of mixed structure | One attribute, kind `object`, max `*` | `$.fields.components[*]` |
+| Union (sometimes an object, sometimes an array or a primitive) | One attribute, kind `object`, max 1 | `$.fields.u` |
+
+| Req | Requirement |
+| --- | --- |
+| FR-20 | Attributes MUST appear in CISM property order, depth-first. |
+| FR-21 | An attribute's id is `att:` followed by the encoded id of the CISM node it was drawn from: the primitive, the array, or the union. The entity id is `ent:` and the collection id `col:` followed by the encoded record node id. The artifact id is `art:source`. |
+| FR-22 | Encoding replaces `%` and every whitespace character with its UTF-8 bytes as `%XX` in upper-case hex, and changes nothing else. A whitespace character is one matched by ECMAScript's `\s`, the class the NSC schema's `stableId` pattern rejects; it includes U+00A0, U+2028 and U+FEFF. `#/Team ID` becomes `att:#/Team%20ID`. |
+| FR-23 | An attribute's name is the property names from the record node down, joined by `.` (`fields.summary`). For CSV it is the header. |
+| FR-24 | For CSV the locator language is `column` and the expression is the header exactly as the CISM names it. An empty header is `NSC-GEN-E06`. For JSON the language is `jsonpath` and the expression is `$` followed by the steps of FR-15 from the record node, with `[*]` appended for an array. |
+| FR-25 | Every locator has confidence `observed`. The collection, the entity and every attribute have discovery status `observed`. |
+| FR-26 | A JSON member whose name cannot be written in the profile (FR-15) is left out, with notice `NSC-GEN-N06`. |
+| FR-27 | Cardinality `min` is 0 for every attribute, except a key named under section 7. |
+| FR-28 | Absence is `missing: no-observation`, `null: no-value`, `emptyString: no-value`, and `emptyArray: no-value` when max is `*`, otherwise `not-applicable`. |
+| FR-29 | No attribute carries normalization operations. A CSV contract carries `normalization` with `deterministic: true`, `closedOperationVocabulary: true` and `defaultStringOperations: [{ "operation": "trim" }]`, because BIBSS trims CSV values before typing them. A JSON contract has no `normalization` member. |
+| FR-30 | Every member left out under this section is listed by node id in notice `NSC-GEN-N02`. An attribute whose type distribution holds more than one non-null type is listed in `NSC-GEN-N04`. An attribute of kind `object` is listed in `NSC-GEN-N05`. |
+| FR-31 | A record node that yields no attribute is `NSC-GEN-E05`. |
+| FR-32 | An attribute of kind `string` whose primitive node (or, for an array, primitive item node) has `multilineCount` greater than 0 is listed in notice `NSC-GEN-N08`, and its count is recorded under FR-52. The attribute is otherwise unchanged: no `split`, no change to kind or cardinality. |
+| FR-33 | The contract carries exactly the members this specification names, with the values it gives. A member it does not name is absent: for example the artifact has no `encoding` and its `dialect` no `delimiter`, collections and attributes have no `name` beyond FR-23 and no `description`, and the contract has no `$schema` and no `description`. |
+
+**CSV headers.** BIBSS trims each CSV header before naming the column, so a header written ` Team ID ` is the column `Team ID`. The locator is the trimmed name. NSC matches a `column` locator against headers after trimming surrounding white space (NSC-VAL v0.3, Annex B), so the two agree.
+
+**Multi-line values.** `multilineCount` counts the string values that contain a line break (LF or CR), each value once. It does not say whether a value is a list of items (one application per line) or free text (a description or an address), which line break it uses, or how many lines it holds. Those are readings of string content that BIBSS leaves out by design (BIBSS §2.4), and that a `split` needs: the NSC `split` operation takes a literal `separator`. So NSC-GEN reports the column and does not split it. A proposal to split it belongs to the proposals layer (§14), which reads the raw input.
+
+**Fixed members.** Every contract also carries these, unchanged by the input:
+
+| Member | Value |
+| --- | --- |
+| `contractVersion`, `kind` | `1.0`, `normalized-source-contract` |
+| `contractId` | The context's `contractId`, or its default (§4) |
+| `source` | `system` from the context; `extractKind` of `csv` or `json`; `artifacts` holding the one artifact below |
+| Artifact | `id: art:source`, `role: instance-snapshot`, the context's `name` and `sha256`, `mediaType` of `text/csv` or `application/json`; for CSV, `dialect: { headerRows: 1 }` |
+| Collection | Its id (FR-21), `entity` the entity id, `artifact: art:source`, `discoveryStatus: observed`, and the locator of §5 with confidence `observed` |
+| Entity | Its id (FR-21), `name` from the context's `entityName` or its default, `discoveryStatus: observed`, `identity` (§7), `attributes` (§6) |
+| `validation` | `failOnUnknownEntity: true`, `failOnUnknownAttribute: false`, `failOnUnresolvedReference: true` |
+| `validation.accounting` | `inputUnit` of `row` (CSV) or `record` (JSON), `requireCompleteAccounting: true`, `silentDropAllowed: false`, `classifications: ["observation", "rejected"]` |
+
+Annexes A and B show every member in place.
+
+## 7. Identity
+
+By default the record is identified by its position (`provisional`). NSC-GEN never guesses a key from a field's name or values. The caller may name one.
+
+| Req | Requirement |
+| --- | --- |
+| FR-40 | With no `key`, identity is `strategy: provisional` with one component: the id of the first attribute, in the order of FR-20, whose kind is not `object`. The schema requires a component for every strategy, and rule NSC-R09 forbids a component of kind `object` under every strategy. A provisional identity does not use the component. When every attribute is of kind `object`, the result is `NSC-GEN-E09`. |
+| FR-41 | `key` names an attribute by its name (FR-23). That attribute MUST exist, have max 1, be of a kind other than `object`, be present in every sampled record (its edge's `occurrences` equals the sample size), and never be null (its node's `nullCount` is 0). Anything else is `NSC-GEN-E07`. |
+| FR-42 | With a valid `key`, identity is `strategy: direct`, that one component, `collisionPolicy: error`. The key attribute's cardinality becomes 1..1 and its absence actions become `error` (`emptyArray` stays `not-applicable`). |
+| FR-43 | A `key` is recorded in `provenance.decisions` as one entry: target `/entities/0/identity`, outcome `overridden`, `proposed` holding the default identity of FR-40, `by` from `decidedBy`, `at` from `generatedAt`. |
+
+A default contract draws validator advisory `NSC-A05` (provisional identity). That is expected and does not block readiness.
+
+`E09` refuses records such as `[{"components": [{"id": 1}]}]`, whose only member is a list of objects. With a `key` the refusal does not arise, but a valid key cannot be of kind `object` either (FR-41), so such a source has no usable contract under schema draft 3. See the known limits in §13.
+
+When a key is given and every attribute is of kind `object`, the key check fails first (`E07`), because FR-41 requires a key of another kind.
+
+Uniqueness of a named key is not checked here: a CISM holds no count of distinct values. `collisionPolicy: error` means the RDF step reports a duplicate instead of merging records. This is the same open gate as G4 in the validator spec.
+
+## 8. Evidence, sampling and provenance
+
+Every attribute carries the counts BIBSS observed, and the contract says whether those counts cover the whole file or a sample.
+
+| Req | Requirement |
+| --- | --- |
+| FR-50 | Every attribute has `evidence`. `sampleSize` is the sample size of FR-17. `occurrences` is the `occurrences` of the CISM edge for the attribute's member: the number of records in which it was present. |
+| FR-51 | `observedValueCount` is the primitive node's `occurrences`, or for an array its item node's `occurrences`. It is omitted for a union. `typeDistribution` is a copy of the primitive node's (or primitive item node's) distribution, nulls included, with BIBSS's type names as keys. It is omitted for kind `object`. |
+| FR-52 | The contract carries `extensions["nsc-gen:generation"]` with `cismVersion`, `recordNode` (the record node id), `omitted`, `multiline` and `sampling`. `omitted` lists the node ids of `N01`, `N02` and `N06`, in CISM order, depth-first. `multiline` lists, in CISM order, one `{ node, count }` per attribute of FR-32: `node` is the CISM node id of FR-21 and `count` its `multilineCount`. Both are empty arrays when nothing qualifies. |
+| FR-53 | `sampling` is `{ applied: false }` when `cism.sampling.applied` is false. Otherwise it is `{ applied: true, inputSize, sampledRecords }`, with `inputSize` from the CISM and `sampledRecords` equal to the sample size of FR-17, and notice `NSC-GEN-N07` is raised. |
+| FR-54 | `provenance` is `generator: "nsc-gen"`, `generatorVersion` equal to `NSCGen.build`, `generatedAt` from the context, `decisions` only when FR-43 applies, and `contractSha256` computed last with `NSCValidator.hash`. |
+| FR-55 | `NSCGen.serialize(contract)` returns `canonicalize(contract)`, the RFC 8785 canonical form, using the vendored validator's `src/jcs.mjs`. Two runs on the same CISM and context MUST give identical bytes. |
+| FR-56 | Nothing from the CISM's `generatedAt`, `config` or `inputHash` reaches the contract or the result. `BIBSS.infer` reads the clock to fill `generatedAt`; the contract must not depend on it. |
+
+`multilineCount` cannot go in `evidence`: the NSC schema's `evidence` object admits no members beyond its four counts. The extension is where a later proposals layer finds it.
+
+**Sampling in BIBSS v1.6.** BIBSS samples only when the root holds more values than `sampleSize`, so only CSV files and JSON arrays are ever sampled. A JSON object, such as a Jira search response, is one root value and is never sampled: all of its records are seen. When BIBSS samples, it keeps exactly `sampleSize` records and reports that number in `sampling.sampleSize`. FR-18 checks the two agree.
+
+The artifact digest is the SHA-256 of the complete file. BIBSS's own `inputHash` covers only the first 1,024 bytes and is not used.
+
+## 9. Result, notices and the exit check
+
+NSC-GEN returns a contract only after the NSC validator has passed it as valid and ready.
+
+| Req | Requirement |
+| --- | --- |
+| FR-60 | Before returning, `generate` MUST validate the serialized contract with `NSCValidator.validate`. `ok` is true only when the report has `valid: true` and readiness status `ready`. |
+| FR-61 | When the exit check fails, the result is `NSC-GEN-E99` with `contract: null` and the validator's report attached. This is a defect in NSC-GEN, never a fault of the input. |
+| FR-62 | On any error, `contract` is null and `notices` holds those gathered so far. `report` is null unless the exit check ran. |
+| FR-63 | Each notice is `{ code, message, items? }`. Notices are ordered by code, one notice per code. `items` are CISM node ids in CISM order, depth-first; `N07` has no `items`. Tests assert codes and items, never message text. |
+
+**Errors.** One per result, checked in the order of FR-9.
+
+| Code | Meaning |
+| --- | --- |
+| `NSC-GEN-E01` | Not a usable CISM: not an object, a version other than `1.6`, no root, no `inputSource`, no `sampling`, or a record count that disagrees with `sampling` |
+| `NSC-GEN-E02` | Context is incomplete or malformed |
+| `NSC-GEN-E03` | The root values are not objects, so there are no records |
+| `NSC-GEN-E04` | `recordSet` does not name a usable object node, or the path to the record node cannot be written |
+| `NSC-GEN-E05` | The record set has no member with observed values |
+| `NSC-GEN-E06` | A CSV column has an empty header |
+| `NSC-GEN-E07` | `key` does not name a usable attribute |
+| `NSC-GEN-E08` | BIBSS returned no CISM (`fromSource` only) |
+| `NSC-GEN-E09` | No attribute can be the identity component: every attribute is of kind `object` |
+| `NSC-GEN-E99` | Exit check failed, or an unexpected exception |
+
+**Notices.** Any number; none of them blocks.
+
+| Code | Meaning | Items |
+| --- | --- | --- |
+| `NSC-GEN-N01` | Members outside the record set were left out | Their node ids |
+| `NSC-GEN-N02` | Members with no observed values were left out | Their node ids |
+| `NSC-GEN-N03` | Several candidate record sets; one was chosen | All candidates' item node ids |
+| `NSC-GEN-N04` | Attributes holding more than one primitive type | Their node ids |
+| `NSC-GEN-N05` | Attributes carried whole as kind `object` | Their node ids |
+| `NSC-GEN-N06` | Members whose names cannot be located | Their node ids |
+| `NSC-GEN-N07` | Evidence describes a sample, not the whole input | None |
+| `NSC-GEN-N08` | String attributes with values that contain a line break; each may hold several values per cell | Their node ids |
+
+## 10. Working app
+
+A single static page for inspecting the generator by eye, and a command line. Neither is a product UI. Keep them plain: no framework, no build step, no storage.
+
+**Playground**
+
+| Req | Requirement |
+| --- | --- |
+| FR-70 | `index.html` at the repository root loads `playground/main.mjs` as a module script. Opening it from a static file server works with no other setup. It has `<meta name="viewport" content="width=device-width, initial-scale=1">`, and one `<style>` element of at most 60 lines using the system font. No external stylesheet, font, image or script. |
+| FR-71 | The page has a text area with id `source-input`, a file input with id `source-file`, and a button with id `generate-button`. A chosen file is read as bytes, shown in the text area decoded as UTF-8 exactly as read, and generated from its bytes with the file's name as `name`. Text typed or pasted is generated with the name `pasted`. |
+| FR-72 | Two buttons with `data-fixture` values `teams.csv` and `jira-search.json` load those files from `test/fixtures/` by `fetch` of a relative path, show them in the text area as read, and generate at once with the fixture's name. These are the only `fetch` calls in the page. If a fixture cannot be fetched, the result shows `Could not load <path>` and nothing throws. |
+| FR-73 | Generating calls `NSCGen.fromSource` with `generatedAt` from the clock and the selected key and record set. The result is rendered in an element with id `result`. |
+| FR-74 | The verdict is an element with id `verdict` and `data-verdict` of `ready` or `refused`. It reads `READY` or `REFUSED: <code>` followed by the error message, and is distinguishable by its text alone. |
+| FR-75 | An element with id `summary` holds one line: records examined, attributes written, members left out, and `sample of N records` when sampled. |
+| FR-76 | The attributes are a table inside an element with id `attributes` that has `overflow-x: auto`, with columns name, kind, max, locator, present (`n of N`) and multi-line (the FR-32 count, or empty). |
+| FR-77 | The notices are a list inside an element with id `notices`, each showing its code, message and items. An empty list shows `No notices`. |
+| FR-78 | Two selects, filled after the first successful run: `key-select` (the attribute names of kind other than `object` with max 1, plus `none`, default `none`) and `record-set-select` (the candidates of FR-12, shown only when there are two or more). Changing either generates again from the same input. |
+| FR-79 | Two buttons, `show-contract` and `show-report`, switch a `<pre>` with id `raw-output` between the contract and the validator report, each as JSON indented by two spaces. Buttons `copy-output` and `download-output` copy or download what is shown; after a successful copy the copy button reads `Copied` for about two seconds. At a width of 360 CSS pixels the page does not scroll sideways. |
+
+`playground/view-model.mjs` exports the pure function `toViewModel(result: Result, options: { sampled?: boolean }) -> ViewModel`, where `ViewModel` is `{ verdict: string, verdictKey: "ready" | "refused", summary: string, rows: string[][], notices: { code: string, message: string, items: string[] }[], keyOptions: string[], recordSetOptions: string[], contractText: string, reportText: string }`. It has no DOM access and is what the module's tests exercise. `playground/main.mjs` is the only file that touches the DOM, and with the command line the only place a clock is read.
+
+**Command line (`cli/nsc-gen.mjs`)**
+
+| Req | Requirement |
+| --- | --- |
+| FR-80 | `node cli/nsc-gen.mjs <file>` reads the file as bytes, calls `fromSource` with the file's base name, and prints `serialize(contract)` and a newline to standard output. Notices go to standard error, one per line, as the code, a space and the items joined by `, `. |
+| FR-81 | Options: `--key <name>`, `--record-set <id>`, `--system <name>`, `--sample`, `--pretty`, `--generated-at <date-time>`. Without the last, the clock is read. `--pretty` prints the contract as JSON indented by two spaces instead of the canonical form. |
+| FR-82 | Exit code 0 on success; 1 for `E01` to `E09`, with the code and message on standard error; 3 for `E99`; 64 for a usage error or an unreadable file, with one line on standard error. |
+
+## 11. Module plan
+
+One file per module. Import dependencies by name and do not re-implement an export another module or a vendored file provides. In particular, `nsc-gen` MUST use the vendored `NSCValidator.validate`, `NSCValidator.hash`, `canonicalize` and `sha256Hex`, and MUST NOT contain a validator, a canonicalizer or a hash of its own.
+
+**Shared shapes.** These pass between modules. A CISM node is the object BIBSS returns, read only.
+
+```typescript
+type GenError = { code: string, message: string }
+
+interface Ctx {               // the context with defaults applied (§4)
+  name: string; sha256: string; generatedAt: string; system: string; contractId: string
+  entityName: string | null   // null until the format is known; the assembler applies the default
+  recordSet: string | null; key: string | null; decidedBy: string
+}
+
+interface RecordSet {
+  node: object                // the record node
+  collectionLocator: { language: "rows" | "jsonpath", expression: string }
+  envelope: string[]          // N01 items, CISM order
+  candidates: string[]        // N03 items; empty unless two or more
+  sampleSize: number          // FR-17
+}
+
+interface Mapped {
+  attributes: object[]        // NSC attributes, complete except identity changes of FR-42
+  sourceNodes: string[]       // the CISM node id of each attribute (FR-21), same order
+  edgeOccurrences: number[]   // the edge occurrences of each attribute, same order
+  nullCounts: number[]        // the source node's nullCount of each attribute, same order
+  omitted: string[]           // N02 and N06 ids, CISM order
+  multiline: { node: string, count: number }[]
+  notices: Notice[]           // N02, N04, N05, N06, N08 when non-empty
+}
+```
+
+| Module | File | Exports | Depends on |
+| --- | --- | --- | --- |
+| ids | `src/ids.mjs` | `encodeId(nodeId: string) -> string`; `isProfileName(name: string) -> boolean`; `propertyStep(name: string) -> string \| null` (null when the name holds U+0000 to U+001F) | none |
+| context | `src/context.mjs` | `resolveContext(context: unknown) -> { ctx: Ctx } \| { error: GenError }`; `checkCism(cism: unknown) -> GenError \| null`; `sourceFormat(cism: object) -> "csv" \| "json"` | none |
+| record-set | `src/record-set.mjs` | `selectRecordSet(cism: object, recordSet: string \| null) -> RecordSet \| { error: GenError }` | ids |
+| mapping | `src/mapping.mjs` | `mapAttributes(recordNode: object, format: "csv" \| "json", sampleSize: number) -> Mapped \| { error: GenError }` | ids |
+| identity | `src/identity.mjs` | `applyIdentity(mapped: Mapped, sampleSize: number, ctx: Ctx) -> { identity: object, attributes: object[], decisions: object[] } \| { error: GenError }`. It returns new attribute objects and does not change `mapped` | none |
+| assemble | `src/assemble.mjs` | `assembleContract(parts: { ctx: Ctx, format: "csv" \| "json", cism: object, recordSet: RecordSet, mapped: Mapped, identity: object, attributes: object[], decisions: object[], build: string }) -> { contract: object, notices: Notice[] }`. The contract has no `provenance.contractSha256`; `notices` holds `N07` when FR-53 raises it | ids |
+| nsc-gen | `src/nsc-gen.mjs` | `NSCGen` (§4) | all of the above; `vendor/nsc-validator/src/nsc-validator.mjs`, `vendor/nsc-validator/src/jcs.mjs`, `vendor/nsc-validator/vendor/sha256.mjs`, `vendor/bibss/src/bibss.mjs` |
+| cli | `cli/nsc-gen.mjs` | none; a script (§10) | nsc-gen |
+| playground | `index.html`, `playground/view-model.mjs`, `playground/main.mjs` | `toViewModel(result, options) -> ViewModel` (§10) | nsc-gen |
+
+Which module owns which requirement:
+
+| Module | Requirements |
+| --- | --- |
+| ids | FR-15, FR-22 |
+| context | FR-2, FR-3, FR-4 |
+| record-set | FR-10 to FR-18 |
+| mapping | FR-20 to FR-32, FR-50, FR-51 |
+| identity | FR-40 to FR-43 |
+| assemble | FR-33, FR-52, FR-53, FR-54 except `contractSha256`, FR-56, and the fixed members of §6 |
+| nsc-gen | FR-1, FR-5 to FR-9, FR-54's `contractSha256`, FR-55, FR-60 to FR-63 |
+| cli | FR-80 to FR-82 |
+| playground | FR-70 to FR-79 |
+
+## 12. Conformance tests
+
+The tests run with `node test/run.mjs`, need no network, and exit non-zero on any failure. Each module has a pinned test, `test/<module id>.test.mjs`, that cites the requirements the module owns. T-1 to T-14 are the acceptance tests of the whole service and are written against `NSCGen` only.
+
+### 12.1 Fixtures
+
+| Fixture | Source | Expected |
+| --- | --- | --- |
+| `teams.csv` | Annex A | `teams.contract.json`; notices `N08` |
+| `jira-search.json` | Annex B | `jira-search.contract.json`; notices `N01`, `N02`, `N05` |
+
+Both are generated with `fromSource`, the fixture's file name, and `generatedAt` of `2026-12-02T00:00:00Z`. The expected contracts are fixed files. Tests compare canonical forms and MUST NOT regenerate or write to `test/fixtures/`. Message wording is not part of the expected results; tests MUST NOT assert on `message` text.
+
+### 12.2 Groups
+
+| Group | Covers | What it proves |
+| --- | --- | --- |
+| T-1 | FR-10, FR-20 to FR-33 | `teams.csv` gives exactly `teams.contract.json`: 4 attributes, `rows *`, trim default, valid and ready with only `NSC-A05`. `N08` lists `#/App Codes` and `multiline` records a count of 2 |
+| T-2 | FR-12, FR-16, FR-20 to FR-33, FR-52 | `jira-search.json` gives exactly `jira-search.contract.json`: `$.issues[*]`, envelope members in `N01` and in `omitted`, the always-null `resolution` in `N02`, `components` in `N05`, `sampling.applied` false |
+| T-3 | FR-10 to FR-18 | Every row of the section 5 table; the tie rule; `recordSet` accepted and refused, including with CSV; a scalar root; a root array with a null element; a CISM whose root count disagrees with `sampling` gives `E01` |
+| T-4 | FR-20 to FR-32 | One case per row of the section 6 table; a multi-line value in a string column, in an array of strings, and only at the edges of a CSV cell (BIBSS trims it, so not counted) |
+| T-5 | FR-15, FR-21, FR-22, FR-26 | Names with a space, a no-break space, U+FEFF, a quote, a backslash, a slash, a tilde, a non-ASCII letter and a control character |
+| T-6 | FR-40 to FR-43 | Default identity; a record whose first member is a list of objects takes the next attribute and is valid; a record whose only members are lists of objects gives `E09`; a valid key; each cause of `E07`; the decision entry resolves inside the contract |
+| T-7 | FR-50, FR-51 | Counts under a nullable parent, for arrays, for mixed types; the validator's evidence rule (NSC-R20) never fires |
+| T-8 | FR-6, FR-18, FR-52, FR-53 | 3,840 rows through `fromSource` are unsampled by default; with `sample: true` the contract says 2,000 of 3,840 and `N07` is raised |
+| T-9 | FR-1, FR-55, FR-56 | Two runs give identical bytes; a deep-frozen CISM and context are accepted and unchanged; two CISMs that differ only in `generatedAt`, `config` and `inputHash` give identical contracts |
+| T-10 | FR-2, FR-3, FR-7 to FR-9 | Each error code once, including a CISM of version `1.5`, an upper-case digest and a malformed `generatedAt`; inputs that fail two checks report the earlier one; hostile inputs (null, arrays, accessors, cycles) never throw |
+| T-11 | FR-60, FR-61 | For 500 generated JSON and CSV inputs from a fixed seed, every `ok` result is valid and ready. The generator puts members of every section 6 row first, so a defect like v0.1's FR-40 cannot hide |
+| T-12 | FR-24, FR-50 | For both fixtures, each attribute's member is present in exactly `evidence.occurrences` source records. A member is present in a record when its locator, with a final `[*]` removed, selects a node there; a null value counts as present |
+| T-13 | FR-80 to FR-82 | CLI output, options and exit codes |
+| T-14 | FR-70 to FR-79 | `toViewModel` for a ready and a refused result; `index.html` contains each id named in §10, the viewport element and exactly one `<style>` element |
+
+T-12 is the test that ties the contract back to the data: a locator that points nowhere fails it even when the contract is valid. It uses `test/jsonpath-eval.mjs`; for CSV it compares the column locator with the trimmed headers.
+
+### 12.3 Pinned acceptance test
+
+`test/acceptance.test.mjs` is written before the build, independently of the building agents, and is pinned: agents read it but MUST NOT edit it. It exercises T-1 to T-14 through `NSCGen` only. It is derived from the reference prototype when that is available, and is checked against Annexes A and B.
+
+## 13. Decisions for the architect
+
+All seven were ratified on 2026-12-02.
+
+| # | Decision | Ratified |
+| --- | --- | --- |
+| G1 | Where it lives | A new repository, `Skreen5hot/cism2nsc`, built with IntegratedAgent |
+| G2 | Nested objects | Flattened into the one entity (`fields.assignee.accountId`) |
+| G3 | Lists of objects | One attribute of kind `object`, carried whole |
+| G4 | Mandatory fields | `min` is always 0 |
+| G5 | Fields with no values | Left out and listed |
+| G6 | Sampling | Off by default in `fromSource`, so the evidence describes the whole file |
+| G7 | Identity | `provisional` by default; a key only when the caller names it |
+
+**Open question**
+
+| # | Question | This draft | Alternative |
+| --- | --- | --- | --- |
+| Q1 | The CSV delimiter | The artifact's `dialect` states `headerRows: 1` and no `delimiter` (FR-33). BIBSS detects `,`, `;`, tab and `\|` but the CISM does not record which it found, so NSC-GEN cannot state it. A consumer that assumes `,` misreads a `;` file. Request 3 of §15 asks BIBS to record it; NSC-GEN then states it | Refuse every CSV until BIBS records the delimiter. Safer for `;` files, but blocks the common `,` case for a gap that request 3 closes |
+
+**Known limits, stated so nobody discovers them later**
+
+- **The CSV delimiter.** See Q1.
+- **Duplicate CSV headers.** BIBSS v1.6 renames a second column `a` to `a_1` and reports nothing. The contract's locator then says `a_1`, which is not in the file. A CISM gives no sign of the rename, so NSC-GEN cannot detect it. Request 2 of §15 asks BIBS for a diagnostic.
+- **Provisional identity needs a component.** The NSC schema requires at least one component for every strategy, and NSC-R09 forbids one of kind `object`. A record made only of lists of objects is refused (`E09`). A schema draft 4 could drop the component for `provisional`.
+- **Multi-line cells.** A cell holding several line-separated values stays one string attribute, reported by `N08`. Proposing a `split`, with its separator and cardinality, is the proposals layer's job (§14).
+- **Excel workbooks.** BIBSS reads CSV and JSON. A workbook is saved as one CSV per sheet first.
+
+## 14. Out of scope and later work
+
+None of these is needed to hand a generated contract to the Semantic Data Dictionary service.
+
+| Later work | What it adds | Depends on |
+| --- | --- | --- |
+| Proposals layer | Suggested refinements a person accepts or rejects: a key, a date kind, a `split`. SchemaAlignment's promotion rules are a source for these | This service built; the SDD's needs known |
+| Declared-schema overlay | Jira field names and declared types joined on the field key, raising discovery status from `observed` to `declared` | The Jira fields call sample |
+| Several entities | Users, components and other nested things as their own entities with references | Keys for those entities (G2, G3) |
+| Several artifacts | One contract over more than one file or sheet | A real case that needs it |
+| Empirical check | Running a contract against its data (the validator's deferred Level 3). T-12 is a first, test-only form of it | The RML step |
+
+**The proposals layer and multi-line cells.** `N08` and the `multiline` extension say only where to look. To propose a `split`, the proposals layer needs the raw input, not just the CISM, and must measure per column:
+
+| Measure | Why it is needed |
+| --- | --- |
+| Which line break the values use (LF, CRLF, CR) | `split` takes a literal `separator`. Excel's in-cell break is LF even in a CRLF file |
+| Lines per value: least, most, distribution | `cardinality.max`, and whether a value can be empty |
+| Values with one line in the same column | A list column has single-item cells too, so `multilineCount` alone understates it |
+| Line length, ending punctuation, repetition of lines across records, a common shape | Tells a list of items (short, repeated lines such as `APP4 - Inventory System`) from free text (long lines ending in full stops) |
+
+These are readings of string content. They stay out of BIBSS (its §2.4) and out of NSC-GEN (P1).
+
+## 15. Requests to BIBS
+
+Three changes in BIBSS would close known gaps. None blocks the build.
+
+| # | Request | Closes |
+| --- | --- | --- |
+| 1 | Emit `inputSource` from the `cism` adapter, as v1.6 does for `sampling` | FR-3's refusal of a serialized CISM. `generate` could then take a CISM read from a file |
+| 2 | Report a diagnostic when a CSV header is renamed because it duplicates an earlier one (`a,a,b` gives `a`, `a_1`, `b` with no diagnostic in v1.6) | The duplicate-header limit of §13. NSC-GEN would refuse, or notice, a renamed column instead of writing a locator that is not in the file |
+| 3 | Record the delimiter it detected for a CSV input in the CISM (`a;b` and `a<TAB>b` both parse correctly in v1.6, with nothing saying which delimiter was used) | Q1. NSC-GEN would state `dialect.delimiter` |
+
+---
+
+## Annex A. Worked example: `teams.csv`
+
+**Input.** 254 bytes, LF line endings, ending in a line feed. SHA-256 `4a022d9dbb2b84f18540473a35cd7ef7f6d7406f3dfabee78e5d96813e1f66d4`.
+
+```csv
+Team ID,Team Name,App Codes,Maintainer
+1001,Platform Team,"APP1 - Customer Portal
+APP2 - Billing System
+APP3 - Reporting Platform",Jane Smith
+1002,Operations Team,"APP4 - Inventory System
+APP5 - Scheduling System",John Doe
+1003,Support Team,,Alex Taylor
+```
+
+**Call.** `NSCGen.fromSource(bytes, { name: "teams.csv", generatedAt: "2026-12-02T00:00:00Z" })`.
+
+**Result.** `ok: true`. Notices: `NSC-GEN-N08` with items `["#/App Codes"]`. The validator's report: valid, ready, one diagnostic `NSC-A05`.
+
+**Contract.** Shown indented; `serialize` gives its canonical form.
+
+```json
+{
+  "contractVersion": "1.0",
+  "kind": "normalized-source-contract",
+  "contractId": "nsc:gen:4a022d9dbb2b84f1",
+  "source": {
+    "system": "unknown",
+    "extractKind": "csv",
+    "artifacts": [
+      {
+        "id": "art:source",
+        "role": "instance-snapshot",
+        "name": "teams.csv",
+        "mediaType": "text/csv",
+        "sha256": "4a022d9dbb2b84f18540473a35cd7ef7f6d7406f3dfabee78e5d96813e1f66d4",
+        "dialect": { "headerRows": 1 }
+      }
+    ]
+  },
+  "collections": [
+    {
+      "id": "col:#",
+      "entity": "ent:#",
+      "artifact": "art:source",
+      "discoveryStatus": "observed",
+      "locator": { "language": "rows", "expression": "*", "confidence": "observed" }
+    }
+  ],
+  "entities": [
+    {
+      "id": "ent:#",
+      "name": "row",
+      "discoveryStatus": "observed",
+      "identity": { "strategy": "provisional", "components": ["att:#/Team%20ID"] },
+      "attributes": [
+        {
+          "id": "att:#/Team%20ID",
+          "name": "Team ID",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "column", "expression": "Team ID", "confidence": "observed" } },
+          "value": { "kind": "integer", "cardinality": { "min": 0, "max": 1 } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "not-applicable" },
+          "evidence": { "sampleSize": 3, "occurrences": 3, "observedValueCount": 3, "typeDistribution": { "integer": 3 } }
+        },
+        {
+          "id": "att:#/Team%20Name",
+          "name": "Team Name",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "column", "expression": "Team Name", "confidence": "observed" } },
+          "value": { "kind": "string", "cardinality": { "min": 0, "max": 1 } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "not-applicable" },
+          "evidence": { "sampleSize": 3, "occurrences": 3, "observedValueCount": 3, "typeDistribution": { "string": 3 } }
+        },
+        {
+          "id": "att:#/App%20Codes",
+          "name": "App Codes",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "column", "expression": "App Codes", "confidence": "observed" } },
+          "value": { "kind": "string", "cardinality": { "min": 0, "max": 1 } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "not-applicable" },
+          "evidence": { "sampleSize": 3, "occurrences": 3, "observedValueCount": 3, "typeDistribution": { "null": 1, "string": 2 } }
+        },
+        {
+          "id": "att:#/Maintainer",
+          "name": "Maintainer",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "column", "expression": "Maintainer", "confidence": "observed" } },
+          "value": { "kind": "string", "cardinality": { "min": 0, "max": 1 } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "not-applicable" },
+          "evidence": { "sampleSize": 3, "occurrences": 3, "observedValueCount": 3, "typeDistribution": { "string": 3 } }
+        }
+      ]
+    }
+  ],
+  "normalization": {
+    "deterministic": true,
+    "closedOperationVocabulary": true,
+    "defaultStringOperations": [{ "operation": "trim" }]
+  },
+  "validation": {
+    "failOnUnknownEntity": true,
+    "failOnUnknownAttribute": false,
+    "failOnUnresolvedReference": true,
+    "accounting": {
+      "inputUnit": "row",
+      "requireCompleteAccounting": true,
+      "silentDropAllowed": false,
+      "classifications": ["observation", "rejected"]
+    }
+  },
+  "provenance": {
+    "generator": "nsc-gen",
+    "generatorVersion": "nsc-gen/1.0.0",
+    "generatedAt": "2026-12-02T00:00:00Z",
+    "contractSha256": "6a373732b6d7670bf6f91261a7be1768eae5aa9b45ac092d10c838086abac3d9"
+  },
+  "extensions": {
+    "nsc-gen:generation": {
+      "cismVersion": "1.6",
+      "recordNode": "#",
+      "omitted": [],
+      "multiline": [{ "node": "#/App Codes", "count": 2 }],
+      "sampling": { "applied": false }
+    }
+  }
+}
+```
+
+## Annex B. Worked example: `jira-search.json`
+
+**Input.** 306 bytes: the line below and a line feed. SHA-256 `b1bfbe3941c010a484e801c6abd5606a201788e55ca359cda3856f5d626f2bd0`.
+
+```json
+{"startAt":0,"total":2,"issues":[{"key":"A-1","fields":{"summary":"Login fails","resolution":null,"labels":["auth","ui"],"assignee":{"accountId":"u1"},"components":[{"id":"10","name":"Web"}]}},{"key":"A-2","fields":{"summary":"Slow report","resolution":null,"labels":[],"assignee":null,"components":[]}}]}
+```
+
+**Call.** `NSCGen.fromSource(bytes, { name: "jira-search.json", generatedAt: "2026-12-02T00:00:00Z" })`.
+
+**Result.** `ok: true`. Notices, in order: `NSC-GEN-N01` with items `["#/startAt", "#/total"]`; `NSC-GEN-N02` with items `["#/issues/[]/fields/resolution"]`; `NSC-GEN-N05` with items `["#/issues/[]/fields/components"]`. The validator's report: valid, ready, one diagnostic `NSC-A05`.
+
+What the example shows: the record node is the item node of `issues` (FR-12); `assignee` is flattened, and its member is present in 1 of 2 records because one assignee is null (FR-50); `labels` is a list of strings with max `*`, present in both records though one list is empty; `components` is carried whole as kind `object`, with no `typeDistribution` (FR-51); the identity component is `key`, the first attribute.
+
+**Contract.**
+
+```json
+{
+  "contractVersion": "1.0",
+  "kind": "normalized-source-contract",
+  "contractId": "nsc:gen:b1bfbe3941c010a4",
+  "source": {
+    "system": "unknown",
+    "extractKind": "json",
+    "artifacts": [
+      {
+        "id": "art:source",
+        "role": "instance-snapshot",
+        "name": "jira-search.json",
+        "mediaType": "application/json",
+        "sha256": "b1bfbe3941c010a484e801c6abd5606a201788e55ca359cda3856f5d626f2bd0"
+      }
+    ]
+  },
+  "collections": [
+    {
+      "id": "col:#/issues/[]",
+      "entity": "ent:#/issues/[]",
+      "artifact": "art:source",
+      "discoveryStatus": "observed",
+      "locator": { "language": "jsonpath", "expression": "$.issues[*]", "confidence": "observed" }
+    }
+  ],
+  "entities": [
+    {
+      "id": "ent:#/issues/[]",
+      "name": "record",
+      "discoveryStatus": "observed",
+      "identity": { "strategy": "provisional", "components": ["att:#/issues/[]/key"] },
+      "attributes": [
+        {
+          "id": "att:#/issues/[]/key",
+          "name": "key",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "jsonpath", "expression": "$.key", "confidence": "observed" } },
+          "value": { "kind": "string", "cardinality": { "min": 0, "max": 1 } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "not-applicable" },
+          "evidence": { "sampleSize": 2, "occurrences": 2, "observedValueCount": 2, "typeDistribution": { "string": 2 } }
+        },
+        {
+          "id": "att:#/issues/[]/fields/summary",
+          "name": "fields.summary",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "jsonpath", "expression": "$.fields.summary", "confidence": "observed" } },
+          "value": { "kind": "string", "cardinality": { "min": 0, "max": 1 } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "not-applicable" },
+          "evidence": { "sampleSize": 2, "occurrences": 2, "observedValueCount": 2, "typeDistribution": { "string": 2 } }
+        },
+        {
+          "id": "att:#/issues/[]/fields/labels",
+          "name": "fields.labels",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "jsonpath", "expression": "$.fields.labels[*]", "confidence": "observed" } },
+          "value": { "kind": "string", "cardinality": { "min": 0, "max": "*" } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "no-value" },
+          "evidence": { "sampleSize": 2, "occurrences": 2, "observedValueCount": 2, "typeDistribution": { "string": 2 } }
+        },
+        {
+          "id": "att:#/issues/[]/fields/assignee/accountId",
+          "name": "fields.assignee.accountId",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "jsonpath", "expression": "$.fields.assignee.accountId", "confidence": "observed" } },
+          "value": { "kind": "string", "cardinality": { "min": 0, "max": 1 } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "not-applicable" },
+          "evidence": { "sampleSize": 2, "occurrences": 1, "observedValueCount": 1, "typeDistribution": { "string": 1 } }
+        },
+        {
+          "id": "att:#/issues/[]/fields/components",
+          "name": "fields.components",
+          "discoveryStatus": "observed",
+          "source": { "locator": { "language": "jsonpath", "expression": "$.fields.components[*]", "confidence": "observed" } },
+          "value": { "kind": "object", "cardinality": { "min": 0, "max": "*" } },
+          "absence": { "missing": "no-observation", "null": "no-value", "emptyString": "no-value", "emptyArray": "no-value" },
+          "evidence": { "sampleSize": 2, "occurrences": 2, "observedValueCount": 1 }
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "failOnUnknownEntity": true,
+    "failOnUnknownAttribute": false,
+    "failOnUnresolvedReference": true,
+    "accounting": {
+      "inputUnit": "record",
+      "requireCompleteAccounting": true,
+      "silentDropAllowed": false,
+      "classifications": ["observation", "rejected"]
+    }
+  },
+  "provenance": {
+    "generator": "nsc-gen",
+    "generatorVersion": "nsc-gen/1.0.0",
+    "generatedAt": "2026-12-02T00:00:00Z",
+    "contractSha256": "3ce39946371e045153f80f32edae7bf19ac40da3488f5413fea73170cfdd6e4c"
+  },
+  "extensions": {
+    "nsc-gen:generation": {
+      "cismVersion": "1.6",
+      "recordNode": "#/issues/[]",
+      "omitted": ["#/startAt", "#/total", "#/issues/[]/fields/resolution"],
+      "multiline": [],
+      "sampling": { "applied": false }
+    }
+  }
+}
+```
+
+If an annex and a requirement disagree, the requirement governs and the annex is a defect in this specification.
