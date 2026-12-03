@@ -1,0 +1,75 @@
+// Pinned playground: FR-70..FR-79 (T-14). Pure view model and HTML structure, as §10 scopes them.
+import {assert} from './_assert.mjs';
+import {existsSync,readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const SRC=new URL('../playground/view-model.mjs',import.meta.url);
+if(existsSync(fileURLToPath(SRC))) {
+  const {toViewModel}=await import(SRC.href);
+  const {NSCValidator:V}=await import('../vendor/nsc-validator/src/nsc-validator.mjs');
+  const {BIBSS}=await import('../vendor/bibss/src/bibss.mjs');
+  const {sha256Hex}=await import('../vendor/nsc-validator/vendor/sha256.mjs');
+  const {canonicalize:canon}=await import('../vendor/nsc-validator/src/jcs.mjs');
+  const read=n=>readFileSync(new URL('./fixtures/'+n+'.contract.json',import.meta.url),'utf8');
+  const run=(r,options={sampled:false})=>{try{return toViewModel(r,options)||{};}catch{assert(false,'FR-74: view model returns without throwing');return {};}};
+  const result=name=>{const contract=JSON.parse(read(name));return {ok:true,contract,report:V.validate(contract),notices:name==='teams'?[{code:'NSC-GEN-N08',message:'A notice.',items:['#/App Codes']}]:[{code:'NSC-GEN-N01',message:'Envelope.',items:['#/startAt','#/total']},{code:'NSC-GEN-N02',message:'No values.',items:['#/issues/[]/fields/resolution']},{code:'NSC-GEN-N05',message:'Opaque.',items:['#/issues/[]/fields/components']}],error:null};};
+  for(const name of ['teams','jira-search']) {
+    const r=result(name),before=canon(r),vm=run(r),attrs=r.contract.entities[0].attributes;
+    assert(vm.verdict==='READY' && vm.verdictKey==='ready','FR-74 T-14: successful result has READY text and ready key');
+    const counts=[attrs[0].evidence.sampleSize,attrs.length,r.contract.extensions['nsc-gen:generation'].omitted.length];
+    assert(typeof vm.summary==='string' && !/[\r\n]/.test(vm.summary) && counts.every(n=>new RegExp('(^|\\D)'+n+'(\\D|$)').test(vm.summary)),'FR-75: one-line summary carries examined-record, attribute and omitted-member counts');
+    const multiline=new Map(r.contract.extensions['nsc-gen:generation'].multiline.map(x=>[x.node,x.count]));
+    const expected=attrs.map(a=>[a.name,a.value.kind,String(a.value.cardinality.max),a.source.locator.expression,`${a.evidence.occurrences} of ${a.evidence.sampleSize}`,multiline.has(a.id.slice(4).replace(/%20/g,' '))?String(multiline.get(a.id.slice(4).replace(/%20/g,' '))):'']);
+    assert(canon(vm.rows)===canon(expected),'FR-76: attribute rows have the six specified columns, present counts and multiline counts');
+    assert(canon((vm.notices||[]).map(n=>[n.code,n.items]))===canon(r.notices.map(n=>[n.code,n.items||[]])),'FR-77: view notices retain codes, ordered items and array shape');
+    const eligible=attrs.filter(a=>a.value.kind!=='object'&&a.value.cardinality.max===1).map(a=>a.name),options=vm.keyOptions||[];
+    assert(eligible.every(n=>options.includes(n)) && options.filter(n=>n!==''&&n!=='none').every(n=>eligible.includes(n)),'FR-78: key options contain eligible names and exclude opaque or list attributes');
+    for(const [text,value] of [[vm.contractText,r.contract],[vm.reportText,r.report]]) {
+      let parsed;try{parsed=JSON.parse(text);}catch{parsed=null;}
+      assert(parsed!==null && canon(parsed)===canon(value),'FR-79: contract and report output contain the actual JSON values');
+      assert(typeof text==='string' && /\n  "/.test(text) && !/\n\t/.test(text),'FR-79: contract and report are shown with two-space indentation');
+    }
+    assert(canon(r)===before,'FR-74: pure view-model conversion leaves the result unchanged');
+  }
+  const duplicate=result('jira-search');duplicate.contract.entities[0].attributes[1].name='key';
+  duplicate.contract.provenance.contractSha256=V.hash(duplicate.contract);duplicate.report=V.validate(duplicate.contract);
+  assert(!run(duplicate).keyOptions?.includes('key'),'FR-78: a name held by two attributes is excluded from key options');
+  const candidate=result('jira-search');candidate.notices.push({code:'NSC-GEN-N03',message:'Candidates.',items:['#/first/[]','#/second/[]']});
+  assert(canon(run(candidate).recordSetOptions)===canon(['#/first/[]','#/second/[]']),'FR-78: record-set options come from the candidate item ids');
+  const absent={ok:false,contract:null,report:null,notices:[{code:'NSC-GEN-N09',message:'Fallback.'}],error:{code:'NSC-GEN-E07',message:'Refused.'}};
+  const refused=run(absent);
+  assert(refused.verdictKey==='refused' && typeof refused.verdict==='string' && refused.verdict.startsWith('REFUSED: NSC-GEN-E07'),'FR-74: refused result displays REFUSED and its code');
+  assert(Array.isArray(refused.rows)&&refused.rows.length===0 && typeof refused.contractText==='string' && typeof refused.reportText==='string','FR-76: absent contract produces no attribute rows and string output fields');
+  assert(canon(refused.notices?.map(n=>[n.code,n.items]))===canon([['NSC-GEN-N09',[]]]),'FR-77: notices without items become empty item arrays in the view model');
+  assert(canon(run({...result('teams'),notices:[]}).notices)===canon([]),'FR-77: no notices produces an empty view-model notice list');
+  const sampled=result('teams'),data='Team ID\n'+Array.from({length:2001},(_,i)=>String(i)).join('\n')+'\n',cism=BIBSS.infer(data).cism;
+  sampled.contract.entities[0].attributes=sampled.contract.entities[0].attributes.slice(0,1);
+  sampled.contract.entities[0].attributes[0].evidence={sampleSize:2000,occurrences:2000,observedValueCount:2000,typeDistribution:{integer:2000}};
+  sampled.contract.source.artifacts[0].sha256=sha256Hex(new TextEncoder().encode(data));
+  sampled.contract.extensions['nsc-gen:generation'].multiline=[];
+  sampled.contract.extensions['nsc-gen:generation'].sampling={applied:true,inputRootValues:cism.sampling.inputSize,sampledRootValues:cism.sampling.sampleSize,sampledRecords:cism.root.occurrences};
+  sampled.contract.provenance.contractSha256=V.hash(sampled.contract);sampled.report=V.validate(sampled.contract);sampled.notices=[{code:'NSC-GEN-N07',message:'Sample.'}];
+  assert(run(sampled,{sampled:true}).summary?.includes('sample of 2000 records'),'FR-75: a sampled result includes the specified sample-of-records phrase');
+  // Read actual HTML tags and attributes, accepting case, quote style, order and unquoted values.
+  const htmlPath=new URL('../index.html',import.meta.url),html=existsSync(fileURLToPath(htmlPath))?readFileSync(htmlPath,'utf8'):'';
+  const clean=html.replace(/<!--[\s\S]*?-->/g,'');
+  const decode=s=>s.replace(/&#x([0-9a-f]+);?|&#([0-9]+);?|&(quot|apos|amp|lt|gt);/gi,(_,h,d,n)=>h?String.fromCodePoint(parseInt(h,16)):d?String.fromCodePoint(Number(d)):({quot:'"',apos:"'",amp:'&',lt:'<',gt:'>'}[n.toLowerCase()]));
+  const attrsOf=raw=>{const attrs={};for(const [,k,a,b,c] of raw.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))attrs[k.toLowerCase()]=decode(a??b??c??'');return attrs;};
+  const tags=[...clean.matchAll(/<([a-z][\w:-]*)\b([^>]*)>/gi)].map(([,name,raw])=>({name:name.toLowerCase(),attrs:attrsOf(raw)}));
+  const has=(id,name)=>tags.some(t=>t.attrs.id===id&&(!name||t.name===name));
+  const mainPath=s=>{try{return decodeURIComponent(new URL(s,'https://nsc-gen.invalid/').pathname)==='/playground/main.mjs';}catch{return false;}};
+  const scripts=[...clean.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].map(([,raw,body])=>({attrs:attrsOf(raw),body}));
+  assert(scripts.some(s=>(s.attrs.type||'').toLowerCase()==='module'&&(s.attrs.src?mainPath(s.attrs.src):/\bimport\b/.test(s.body)&&[...s.body.matchAll(/["']([^"']+)["']/g)].some(m=>mainPath(m[1])))),'FR-70: root HTML loads playground/main.mjs as a module');
+  assert(tags.some(t=>t.name==='meta'&&(t.attrs.name||'').toLowerCase()==='viewport'&&/width\s*=\s*device-width/i.test(t.attrs.content||'')&&/initial-scale\s*=\s*1(?:\D|$)/i.test(t.attrs.content||'')),'FR-70: HTML has the specified viewport');
+  const styles=[...clean.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)];
+  assert(styles.length===1 && styles[0][1].trim().split(/\r\n|\r|\n/).length<=60,'FR-70: HTML contains exactly one style element of at most 60 content lines');
+  assert(!tags.some(t=>t.name==='link'&&(t.attrs.rel||'').toLowerCase()==='stylesheet'||['script','img'].includes(t.name)&&/^(?:https?:)?\/\//i.test(t.attrs.src||'')),'FR-70: HTML loads no external stylesheet, image or script');
+  assert(has('source-input','textarea') && tags.some(t=>t.name==='input'&&t.attrs.id==='source-file'&&(t.attrs.type||'').toLowerCase()==='file') && tags.some(t=>t.name==='input'&&t.attrs.id==='delimiter-input'&&(!t.attrs.type||t.attrs.type.toLowerCase()==='text')) && has('generate-button','button'),'FR-71: source, file, delimiter and generate controls have their specified elements');
+  assert(['teams.csv','jira-search.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: two fixture buttons identify the supplied files');
+  assert(has('result'),'FR-73: page contains the result destination');
+  assert(has('verdict'),'FR-74: page contains the verdict element');
+  assert(has('summary'),'FR-75: page contains the summary element');
+  assert(has('attributes'),'FR-76: page contains the attributes destination');
+  assert(has('notices'),'FR-77: page contains the notices destination');
+  assert(has('key-select','select')&&has('record-set-select','select'),'FR-78: page contains both selects');
+  assert(has('raw-output','pre')&&['show-contract','show-report','copy-output','download-output'].every(id=>has(id,'button')),'FR-79: page contains raw output and all four action buttons');
+}
