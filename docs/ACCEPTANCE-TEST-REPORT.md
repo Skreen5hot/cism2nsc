@@ -1,0 +1,168 @@
+# NSC-GEN — Independent acceptance-test commissioning report
+
+**Disposition:** locally commissioned; ready for independent cross-validation, not for merge.
+
+## 1. Delivery and provenance
+
+| Item | Value |
+|---|---|
+| Repository | `Skreen5hot/cism2nsc` |
+| Authoritative baseline | `66f13639d74a6f20fd4815f440b3985abe106a68` |
+| Branch | `acceptance-test` |
+| First test-only commit | `38f81f8e251e8f5859dce9b9c45294d9eabea6f3` |
+| Final commit | `edbf3077dd4de180ff110e88655bb14f4ca69f29` |
+| Delivered file | `test/acceptance.test.mjs` |
+| Delivery mechanism | Incremental Git bundle `acceptance-test.bundle` |
+| Bundle SHA-256 | `b187a432e42762839886e9efe7982e10c9ada0be3a275a75c5ce463ca5e7a67e` |
+| Baseline bundle SHA-256 | `3ac3cf82b82f1a4d626cc1b9df786c50a33403b8b1125953cbdca06e66d12f62` (matched) |
+| Vendor and runner integrity | All 40 SHA-256 entries in `vendor/PROVENANCE.md` matched |
+| Environment | Git 2.47.3; Node.js 22.16.0 |
+
+The baseline bundle was extracted from the supplied ZIP, its digest verified before cloning, and the exact baseline SHA checked out. The current brief and specification were read at that commit. The branch was created from that commit, not from a moving branch head.
+
+The first version was committed before writing any NSC-GEN reference implementation. The implementation was created separately, copied temporarily into `src/` and removed from the checkout before the final commit. The module test files, their private implementation, the pinned-tests branch, and the earlier prototype were not opened or examined. The full runner was executed as required; only the aggregate runner outcome and the acceptance suite's own assertions were examined. Existing assets, fixtures and specification were unchanged. No remote branch was pushed or merged, as directed in the revised delivery instructions.
+
+## 2. Execution evidence
+
+| Run | Result | Exit |
+|---|---:|---:|
+| Baseline runner, no `src/`, before test creation | 0 passed, 0 failed | 0 |
+| Runner with first test version, no `src/` | 0 passed, 0 failed | 0 |
+| First test version and private reference, full runner | 4,046 passed, 0 failed | 0 |
+| First test version and private reference, acceptance only | 1,770 passed, 0 failed | 0 |
+| Final test version and restored private reference, full runner | 4,046 passed, 0 failed | 0 |
+| Final test version and restored private reference, acceptance only | 1,770 passed, 0 failed | 0 |
+| Final test version against 14 independently applied mutations | 14/14 caught | 1 each |
+| Final test, no `src/`, full runner | 0 passed, 0 failed | 0 |
+| Final test, no `src/`, acceptance only | 0 passed, 0 failed | 0 |
+| Fresh baseline clone with delivered bundle imported; full runner, no `src/` | 0 passed, 0 failed | 0 |
+
+The isolated acceptance run and per-group counts were measured using a temporary external Node.js audit harness that instrumented the existing assertion helper in memory, without modifying its on-disk contents. No harness or reference implementation is in the delivered bundle. Counts below reflect assertions actually executed on the conforming private reference; failure-only exception assertions are not included in the passing count.
+
+## 3. Coverage and assertion count
+
+Every required FR identifier in §12.2 appears in an assertion for its group. The table includes additional FR references exercised by shared helpers or supplementary cases. All counts refer to the final version.
+
+| Group | Passed | Failed | FR identifiers cited |
+|---|---:|---:|---|
+| T-1 | 16 | 0 | FR-10, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-26, FR-27, FR-28, FR-29, FR-30, FR-31, FR-32, FR-33, FR-34, FR-52, FR-54, FR-55, FR-60, FR-61, FR-62, FR-63 |
+| T-2 | 14 | 0 | FR-12, FR-16, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-26, FR-27, FR-28, FR-29, FR-30, FR-31, FR-32, FR-33, FR-52, FR-53, FR-54, FR-55, FR-60, FR-61, FR-62, FR-63 |
+| T-3 | 49 | 0 | FR-10, FR-11, FR-12, FR-13, FR-14, FR-15, FR-16, FR-17, FR-18, FR-52, FR-57, FR-60, FR-61, FR-62, FR-63 |
+| T-4 | 91 | 0 | FR-6, FR-7, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-26, FR-27, FR-28, FR-29, FR-30, FR-31, FR-32, FR-33, FR-34, FR-35, FR-52, FR-60, FR-61, FR-62, FR-63 |
+| T-5 | 41 | 0 | FR-2, FR-9, FR-13, FR-15, FR-21, FR-22, FR-23, FR-24, FR-25, FR-26, FR-27, FR-28, FR-29, FR-30, FR-33, FR-52, FR-57, FR-60, FR-61, FR-62, FR-63 |
+| T-6 | 30 | 0 | FR-40, FR-41, FR-42, FR-43, FR-60, FR-61, FR-62 |
+| T-7 | 9 | 0 | FR-30, FR-50, FR-51, FR-60, FR-61 |
+| T-8 | 14 | 0 | FR-5, FR-6, FR-18, FR-50, FR-52, FR-53, FR-60, FR-61, FR-63 |
+| T-9 | 28 | 0 | FR-1, FR-3, FR-55, FR-56, FR-60, FR-61 |
+| T-10 | 81 | 0 | FR-2, FR-3, FR-5, FR-7, FR-8, FR-9, FR-11, FR-13, FR-24, FR-31, FR-40, FR-41, FR-54, FR-60, FR-61, FR-62 |
+| T-11 | 1,380 | 0 | FR-60, FR-61, FR-62 |
+| T-12 | 17 | 0 | FR-24, FR-50, FR-60, FR-61 |
+| **Total** | **1,770** | **0** | |
+
+The annex comparisons use the fixed expected contract files, not outputs generated by the private implementation. Both fixture reports, canonical serialization, contract digests and exact ordered notices are verified. T-12 parses the actual CSV (including its multiline cells) and evaluates JSON locators against actual records. All tests address `NSCGen` through its public interface; vendor helpers are used for input generation, canonical comparison, digest calculation, independent validation and fixture parsing.
+
+## 4. Changes after first test commit
+
+Exactly one assertion was revised, in the second commit. There were no test edits to make a failed reference implementation pass. The first version already passed the private reference and caught all 14 mutations.
+
+| Assertion | Authoritative requirement | Justification |
+|---|---|---|
+| T-9 FR-56: `metadata-independent report` | §12.1: “Message wording is not part of the expected results; tests MUST NOT assert on `message` text.” FR-56: “Nothing from the CISM's `generatedAt`, `config` or `inputHash` reaches the contract or the result.” | The first version compared entire validator reports canonically. This implicitly compared diagnostic message wording. The final version removes only the `message` member of each diagnostic before comparing all other report fields, preserving FR-56's metadata-independence check while complying with §12.1. |
+
+All acceptance and full-runner checks and all 14 deliberate mutations were rerun after this correction. The number of executed assertions did not change.
+
+## 5. T-11 seeded generator
+
+PRNG: xorshift32, initial unsigned state `0x6d2b79f5` (decimal 1831565813). The generator cycles through 25 named classes in a fixed order and produces 20 cases per class. It generates input values using the PRNG and places the relevant mapping-row member first. The outcome is assigned by class before execution, not inferred from implementation output. The source format is JSON for 400 cases and CSV for 100 cases.
+
+| Class | Cases | Required outcome |
+|---|---:|---|
+| `primitive-string` | 20 | ready |
+| `primitive-integer` | 20 | ready |
+| `primitive-number` | 20 | ready |
+| `primitive-boolean` | 20 | ready |
+| `always-null` | 20 | ready |
+| `object-properties` | 20 | ready |
+| `empty-object` | 20 | ready |
+| `primitive-array` | 20 | ready |
+| `empty-array` | 20 | ready |
+| `null-array` | 20 | ready |
+| `object-array` | 20 | ready |
+| `array-array` | 20 | ready |
+| `mixed-structure-array` | 20 | ready |
+| `union` | 20 | ready |
+| `mixed-primitive` | 20 | ready |
+| `csv-primitives` | 20 | ready |
+| `csv-multiline` | 20 | ready |
+| `csv-duplicate` | 20 | ready |
+| `json-envelope` | 20 | ready |
+| `bad-root` | 20 | E03 |
+| `no-values` | 20 | E05 |
+| `csv-empty-header` | 20 | E06 |
+| `objects-only` | 20 | E09 |
+| `union-only` | 20 | E09 |
+| `csv-all-duplicate` | 20 | E05 |
+| **Total** | **500** | **380 ready, 120 refused** |
+
+All 500 achieved their prescribed outcome. The 120 refusals were E03: 20, E05: 40, E06: 20, E09: 40. No E99 occurred. Each case asserts its assigned outcome and absence of E99; ready cases also independently validate the returned contract. T-11 generated 1,380 passing assertions.
+
+## 6. Deliberate breaks
+
+Each mutation was applied independently to a copy of the conforming private implementation, with all other rules restored. The acceptance-only runner exited 1 for each. The final version repeated the same mutation campaign. One representative catching assertion is listed for each mutation; failure totals include downstream failures caused by the same mutation.
+
+| Mutated rule | Deliberate defect | Failed assertions | Representative catching assertion |
+|---|---|---:|---|
+| FR-9 | CISM before context | 1 | T-10 FR-9 FR-62: context before CISM: E02 |
+| FR-2 | April 31 admitted | 3 | T-10 FR-2 FR-62: 2026-04-31T00:00:00Z: E02 |
+| FR-57 | percent escape removed | 9 | T-3 FR-12 FR-57: N03 exposes written IDs |
+| FR-13 | raw recordSet lookup | 5 | T-3 FR-13 FR-15: copied N03 item selects percent path |
+| FR-12 | choose last on tie | 2 | T-3 FR-12: largest candidate / first on tie |
+| FR-53 | wrong sampledRecords units | 1 | T-8 FR-6 FR-52 FR-53: root values vs child records |
+| FR-30 | bad name and null both reasons | 1 | T-5 FR-26 FR-30 FR-57 FR-63: one reason, escaped surrogate/percent, no descendants |
+| FR-40 | use first attribute even if object | 325 | T-6 FR-40: first non-object |
+| FR-35 | retain duplicate headers | 26 | T-4 FR-35 FR-30: only b kept |
+| FR-41 | accept ambiguous key | 1 | T-6 FR-41 FR-62: duplicate name: E07 |
+| FR-63 | notices not sorted | 4 | T-3 FR-12 FR-16 FR-63: all candidates, in CISM order |
+| FR-50 | use node occurrences instead of edge | 163 | T-7 FR-60: evidence: returned ready result |
+| FR-61 | accept failed exit check | 1 | T-10 FR-61 FR-62: exit check fails: E99 |
+| FR-57 | unpaired surrogate escape removed | 35 | T-5 FR-26 FR-30 FR-57 FR-63: one reason, escaped surrogate/percent, no descendants |
+
+## 7. Specification ambiguity ledger
+
+**AT-B01 — closed by architect, incorporated in the new baseline.** Previously FR-2 refused a raw unpaired surrogate in context before record-set validation (FR-9), while T-5 required E04 for a surrogate on the selected path. The revised FR-13 says it “selects the node whose id, written by FR-57, is exactly `recordSet`”. It also says: “A raw id holding an unpaired surrogate is refused earlier, with `NSC-GEN-E02` (FR-2, FR-9).” T-5 explicitly specifies the three outcomes. The final suite checks automatic selection E04, written surrogate ID `#/%uD800/[]` E04, and raw surrogate ID `#/\uD800/[]` E02. T-3 checks the revised percent-ID round trip using N03 and refusal of the raw percent ID. No ambiguity remains on this issue.
+
+**AT-B02 — closed.** The supplied ZIP contained the expected baseline bundle. Its SHA-256 matched exactly, cloning succeeded, and the integrity and test steps could be performed locally.
+
+No further unresolved specification ambiguity was encountered in the commissioned cases. The test expectations come from the revised specification and fixed fixtures; the private reference does not supersede them. In particular, the E99 exit-check case uses an edited edge count exceeding sample size, while preserving FR-3 and FR-18's input checks. FR-50 requires transcription of that edge count, NSC-R20 requires its rejection, and FR-61 requires the attached invalid report and null contract. The edited CISM is deliberate because BIBSS cannot produce that inconsistent count.
+
+## 8. Bundle verification and limitations
+
+The final branch was exported using `git bundle create acceptance-test.bundle 66f1363..acceptance-test`. `git bundle verify` succeeded and identified exactly the `acceptance-test` ref and the required baseline commit. A separate fresh clone of the supplied baseline successfully fetched the bundle and checked out the branch. `git diff --name-status 66f1363..acceptance-test` returned only:
+
+```text
+A	test/acceptance.test.mjs
+```
+
+The delivery is an incremental bundle: it requires the baseline commit to be present in the receiving repository. The test file uses ES modules and APIs available in Node 20 and 22. Execution was performed on Node 22.16.0; a Node 20 runtime was not available locally, so Node 20 execution is not independently verified. The private reference was deliberately scoped to the public library and was not a production build of the module plan. No browser execution or CLI/playground acceptance claims are made by this suite. A second, independently written implementation has not been inspected or tested here; cross-validation and any resulting specification-led reconciliation remain the architect's next gate.
+
+To import into a repository that already contains the baseline:
+
+```sh
+git bundle verify acceptance-test.bundle
+git fetch acceptance-test.bundle acceptance-test:refs/heads/acceptance-test
+git diff --name-status 66f1363..acceptance-test
+```
+
+**Local commissioning complete. Merge remains prohibited until independent cross-validation and resolution of any disagreements.**
+
+---
+
+## Addendum: cross-validation and merge (added by the architect, 2026-12-03)
+
+The report above is the acceptance writer's, unchanged. This section records what happened after delivery.
+
+- **Delivery verified.** Bundle SHA-256 `b187a432…a7e67e` matched; the branch adds only `test/acceptance.test.mjs` on top of `66f1363`. The one change after the first version (T-9, message wording) is justified by §12.1.
+- **Cross-validation.** The acceptance test was run against the module-test writer's private implementation, which the acceptance writer never saw, updated for the FR-13 change of `66f1363`. Result: 4,533 of 4,534 assertions passed on Node 25.2.1 and 20.19.0 (this also covers the Node 20 limitation of §8).
+- **The one disagreement.** `"x,y","x,y"` gave `E05` with `N10` in the acceptance test's reading of FR-62, and `E05` with no notice in the other implementation, which followed §11's `mapAttributes` error shape (no notices). The specification was inconsistent. Resolved in the specification at `5318b76`: on `E05` the result carries the mapping step's `N02`, `N06` and `N10` (FR-31, FR-62, §11, T-4); on `E06` none. Neither test suite changed.
+- **After the resolution.** With the other implementation updated to the revised text, all 4,534 assertions pass on Node 25.2.1 and 20.19.0. With no implementation, `0 passed, 0 failed`, exit 0.
+- **Merged** into `main` with this report.
