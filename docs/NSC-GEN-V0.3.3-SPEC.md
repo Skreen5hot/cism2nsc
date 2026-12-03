@@ -17,6 +17,7 @@ NSC-GEN turns a BIBSS structural model (CISM) into a Normalized Source Contract 
 | A CISM written out by BIBSS's `cism` adapter is accepted | §2, FR-3, T-9 | v1.7 writes out `inputSource`. Both forms give the same contract |
 | Both worked examples change: `cismVersion` is `1.7`, and §16 gains `quoteChar` and `delimiterSource`. Both have new digests and pass the validator as valid and ready | §16, §17 | |
 | Correction: FR-30 said "`N02` lists only the second", left from v0.3.2's two-reason order. It now says each notice lists only its own reason, so `N02` lists only members with no observed values. No behaviour changes: T-5 and FR-52 already required it | FR-30 | Reported by the test writer while writing the pinned tests |
+| Correction: §12.3 said the acceptance test is derived from the reference prototype when available. It is now written from this specification alone. The prototype predates the v0.3 requirements (for example FR-2's date-time rule, FR-9's order, FR-30, FR-35, FR-53's sampling shape and FR-57) and is not a source of expected values | §12.3 | The prototype was found and run against v0.3.3: it matches §17, and §16 apart from the v1.7 dialect, but fails those requirements |
 
 Earlier changes are listed in the versions they belong to: v0.3.2 in `NSC-GEN-V0.3.2-SPEC.md`, v0.3.1 in `NSC-GEN-V0.3.1-SPEC.md`, v0.3 in `NSC-GEN-V0.3-SPEC.md`.
 
@@ -438,7 +439,7 @@ T-12 is the test that ties the contract back to the data: a locator that points 
 
 ### 12.3 Pinned acceptance test
 
-`test/acceptance.test.mjs` is written before the build, independently of the building agents, and is pinned: agents read it but MUST NOT edit it. It exercises T-1 to T-12 through `NSCGen` only. T-13 and T-14 are in the pinned `test/cli.test.mjs` and `test/playground.test.mjs`. It is derived from the reference prototype when that is available, and is checked against §16 and §17.
+`test/acceptance.test.mjs` is written before the build, independently of the building agents, and is pinned: agents read it but MUST NOT edit it. It exercises T-1 to T-12 through `NSCGen` only. T-13 and T-14 are in the pinned `test/cli.test.mjs` and `test/playground.test.mjs`. It is written from this specification alone and checked against §16 and §17. The prototype that preceded v0.1 (the mapping rules tried on 14 cases against BIBSS v1.5, later used to check the worked examples) predates the v0.3 requirements, fails several of them, and is not a source of expected values.
 
 ## 13. Decisions for the architect
 
