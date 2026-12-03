@@ -41,6 +41,8 @@ if (existsSync(fileURLToPath(SRC))) {
   assert(call(checkCism,[BIBSS.project(j(),'cism')],'FR-3')===null,'FR-3: cism adapter output passes');
   for(const x of [null,undefined,1,[],{}, {...j(),version:'1.6'}]) assert(call(checkCism,[x],'FR-3')?.code==='NSC-GEN-E01','FR-3: unusable CISM or earlier version is E01');
   for(const field of ['root','inputSource','sampling']) {const c=j();delete c[field];assert(call(checkCism,[c],'FR-3')?.code==='NSC-GEN-E01',`FR-3: missing ${field} is E01`);}
+  for(const field of ['root','inputSource','sampling']) {const c={...j(),[field]:undefined};assert(call(checkCism,[c],'FR-3')?.code==='NSC-GEN-E01',`FR-3: ${field} present but undefined is no ${field}, E01`);}
+  assert(call(checkCism,[{...j(),root:null}],'FR-3')?.code==='NSC-GEN-E01','FR-3: a null root is no root node, E01');
   const csv=()=>BIBSS.infer('id,name\n1,A\n',{format:'csv',sampleSize:Number.MAX_SAFE_INTEGER}).cism;
   assert(call(checkCism,[csv()],'FR-34')===null,'FR-34: real CSV dialect passes admission');
   {const c=csv();delete c.csv;assert(call(checkCism,[c],'FR-34')?.code==='NSC-GEN-E01','FR-34: CSV without csv metadata is E01');}
