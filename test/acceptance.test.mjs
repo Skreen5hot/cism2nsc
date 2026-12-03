@@ -320,7 +320,10 @@ if (existsSync(fileURLToPath(SRC))) {
     const z = invoke(9,'generate',[altered,ctx],name+' metadata');
     eq(9,'FR-56',contract(z),contract(x),name+' metadata-independent contract');
     eq(9,'FR-56',notices(z),notices(x),name+' metadata-independent notice codes/items');
-    eq(9,'FR-56',z?.report,x?.report,name+' metadata-independent report');
+    // §12.1 excludes message wording from acceptance expectations.
+    const reportWithoutMessages = report => report && ({ ...report,
+      diagnostics: report.diagnostics?.map(({ message, ...diagnostic }) => diagnostic) });
+    eq(9,'FR-56',reportWithoutMessages(z?.report),reportWithoutMessages(x?.report),name+' metadata-independent report excluding message text');
     const adapter = JSON.parse(JSON.stringify(BIBSS.project(c,'cism')));
     const p = invoke(9,'generate',[adapter,ctx],name+' adapter'); ready(9,p,name+' adapter');
     eq(9,'FR-3 FR-55',contract(p),contract(x),name+' adapter equals infer form');
