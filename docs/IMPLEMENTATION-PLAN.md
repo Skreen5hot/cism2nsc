@@ -42,4 +42,4 @@ Every module covers §11, where the shapes passed between modules are defined. T
 
 **Build order.** `ids`, `identity`; then `context`, `record-set`, `mapping`, `assemble`; then `nsc-gen`; then `cli` and `playground`.
 
-**Before the build.** The workspace is seeded first: the vendored files at the commits in the specification, with their digests in `vendor/PROVENANCE.md`; the test runner; the fixtures of §12.1; one pinned test per module; and the acceptance test of §12.3. With a pinned test for every module, each module is built source-only and graded VERIFIED.
+**Before the build.** The workspace is seeded first: the vendored files at the commits in the specification, with their digests in `vendor/PROVENANCE.md`; the test runner; the fixtures; one pinned test per module; and the acceptance test (all in §12). With a pinned test for every module, each module is built source-only and graded VERIFIED.
