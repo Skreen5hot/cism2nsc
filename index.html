@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NSC-GEN Playground</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 1rem; }
+h1 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+.controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+label { display: inline-flex; align-items: center; gap: 0.25rem; }
+textarea { width: 100%; min-height: 10rem; box-sizing: border-box; font-family: ui-monospace, monospace; }
+input, select, button, textarea { font: inherit; }
+#attributes { overflow-x: auto; margin: 0.5rem 0; }
+#attributes table { border-collapse: collapse; width: 100%; }
+#attributes th, #attributes td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; }
+#verdict { font-weight: bold; }
+#verdict[data-verdict="ready"] { color: #060; }
+#verdict[data-verdict="refused"] { color: #b00; }
+#notices { list-style: none; padding-left: 0; }
+#notices li { margin: 0.25rem 0; }
+#raw-output { background: #f6f6f6; padding: 0.5rem; overflow-x: auto; white-space: pre; max-width: 100%; }
+</style>
+</head>
+<body>
+<h1>NSC-GEN Playground</h1>
+<div class="controls">
+  <button data-fixture="teams.csv">Load teams.csv</button>
+  <button data-fixture="jira-search.json">Load jira-search.json</button>
+  <label>File <input id="source-file" type="file"></label>
+  <label>Delimiter <input id="delimiter-input" type="text" value=""></label>
+  <button id="generate-button">Generate</button>
+</div>
+<textarea id="source-input" placeholder="Paste CSV or JSON here"></textarea>
+<div id="result">
+  <p id="verdict" data-verdict="">Not generated</p>
+  <p id="summary"></p>
+  <div class="controls">
+    <label>Key <select id="key-select"></select></label>
+    <label>Record set <select id="record-set-select" hidden></select></label>
+  </div>
+  <div id="attributes"></div>
+  <ul id="notices"></ul>
+  <div class="controls">
+    <button id="show-contract">Contract</button>
+    <button id="show-report">Report</button>
+    <button id="copy-output">Copy</button>
+    <button id="download-output">Download</button>
+  </div>
+  <pre id="raw-output"></pre>
+</div>
+<script type="module" src="playground/main.mjs"></script>
+</body>
+</html>
