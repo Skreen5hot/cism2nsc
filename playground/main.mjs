@@ -1,69 +1,90 @@
 import { NSCGen } from '../src/nsc-gen.mjs';
 import { toViewModel } from './view-model.mjs';
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
+const sourceInput = $('source-input');
+const sourceFile = $('source-file');
+const delimiterInput = $('delimiter-input');
+const systemInput = $('system-input');
+const contractIdInput = $('contract-id-input');
+const entityNameInput = $('entity-name-input');
+const decidedByInput = $('decided-by-input');
+const generateButton = $('generate-button');
+const verdictEl = $('verdict');
+const summaryEl = $('summary');
+const attributesEl = $('attributes');
+const noticesEl = $('notices');
+const keySelect = $('key-select');
+const recordSetSelect = $('record-set-select');
+const recordSetField = $('record-set-field');
+const rawOutput = $('raw-output');
+const showContractBtn = $('show-contract');
+const showReportBtn = $('show-report');
+const copyBtn = $('copy-output');
+const downloadBtn = $('download-output');
 
-const state = {
-  bytes: null,
-  name: 'pasted',
-  sampled: false,
-  vm: null,
-  mode: 'contract'
-};
+let currentBytes = null;
+let currentText = '';
+let currentName = 'pasted';
+let lastViewModel = null;
+let lastResult = null;
+let shown = 'contract';
+let wasSampled = false;
 
-function valueOf(id) {
-  const el = $(id);
-  return el ? el.value : '';
+function resetSelects() {
+  keySelect.innerHTML = '<option value="none">none</option>';
+  keySelect.value = 'none';
+  recordSetSelect.innerHTML = '<option value="">(auto)</option>';
+  recordSetSelect.value = '';
+  hideRecordSet();
+}
+
+function hideRecordSet() {
+  recordSetField.classList.add('hidden');
+}
+
+function showRecordSet() {
+  recordSetField.classList.remove('hidden');
 }
 
 function buildOptions() {
-  const now = new Date();
-  const options = {
-    name: state.name,
-    generatedAt: now.toISOString().replace(/\.\d+Z$/, 'Z')
-  };
-  const delimiter = valueOf('delimiter-input');
-  if (delimiter !== '') options.delimiter = delimiter;
-  const system = valueOf('system-input');
-  if (system !== '') options.system = system;
-  const contractId = valueOf('contract-id-input');
-  if (contractId !== '') options.contractId = contractId;
-  const entityName = valueOf('entity-name-input');
-  if (entityName !== '') options.entityName = entityName;
-  const decidedBy = valueOf('decided-by-input');
-  if (decidedBy !== '') options.decidedBy = decidedBy;
-  const key = valueOf('key-select');
-  if (key && key !== 'none') options.key = key;
-  const recordSet = valueOf('record-set-select');
-  if (recordSet) options.recordSet = recordSet;
-  return options;
+  const opts = { name: currentName, generatedAt: new Date().toISOString() };
+  if (delimiterInput.value !== '') opts.delimiter = delimiterInput.value;
+  if (systemInput.value !== '') opts.system = systemInput.value;
+  if (contractIdInput.value !== '') opts.contractId = contractIdInput.value;
+  if (entityNameInput.value !== '') opts.entityName = entityNameInput.value;
+  if (decidedByInput.value !== '') opts.decidedBy = decidedByInput.value;
+  const k = keySelect.value;
+  if (k && k !== 'none') opts.key = k;
+  const r = recordSetSelect.value;
+  if (r && r !== '') opts.recordSet = r;
+  opts.sample = false;
+  return opts;
 }
 
 function generate() {
-  const options = buildOptions();
-  const input = state.bytes !== null ? state.bytes : $('source-input').value;
+  if (currentBytes === null && currentText === '') return;
+  const input = currentBytes !== null ? currentBytes : currentText;
   let result;
   try {
-    result = NSCGen.fromSource(input, options);
+    result = NSCGen.fromSource(input, buildOptions());
   } catch (e) {
     result = { ok: false, contract: null, report: null, notices: [], error: { code: 'NSC-GEN-E99', message: String(e && e.message || e) } };
   }
-  state.vm = toViewModel(result, { sampled: state.sampled });
-  render();
+  lastResult = result;
+  wasSampled = false;
+  render(result);
 }
 
-function render() {
-  const vm = state.vm;
-  if (!vm) return;
+function render(result) {
+  const vm = toViewModel(result, { sampled: wasSampled });
+  lastViewModel = vm;
 
-  const verdict = $('verdict');
-  verdict.textContent = vm.verdict;
-  verdict.setAttribute('data-verdict', vm.verdictKey);
+  verdictEl.textContent = vm.verdict;
+  verdictEl.setAttribute('data-verdict', vm.verdictKey);
+  summaryEl.textContent = vm.summary;
 
-  $('summary').textContent = vm.summary;
-
-  const attrs = $('attributes');
-  attrs.textContent = '';
+  attributesEl.innerHTML = '';
   if (vm.rows.length > 0) {
     const table = document.createElement('table');
     const thead = document.createElement('thead');
@@ -86,120 +107,141 @@ function render() {
       tbody.appendChild(tr);
     }
     table.appendChild(tbody);
-    attrs.appendChild(table);
+    attributesEl.appendChild(table);
   }
 
-  const notices = $('notices');
-  notices.textContent = '';
-  if (vm.notices.length === 0) {
-    notices.textContent = 'No notices';
+  noticesEl.innerHTML = '';
+  if (!vm.notices || vm.notices.length === 0) {
+    const p = document.createElement('p');
+    p.textContent = 'No notices';
+    noticesEl.appendChild(p);
   } else {
     const ul = document.createElement('ul');
     for (const n of vm.notices) {
       const li = document.createElement('li');
-      const items = n.items.length ? ' (' + n.items.join(', ') + ')' : '';
-      li.textContent = n.code + ': ' + n.message + items;
+      const code = document.createElement('span');
+      code.className = 'code';
+      code.textContent = n.code;
+      li.appendChild(code);
+      li.appendChild(document.createTextNode(' ' + n.message));
+      if (n.items && n.items.length > 0) {
+        li.appendChild(document.createTextNode(' \u2014 ' + n.items.join(', ')));
+      }
       ul.appendChild(li);
     }
-    notices.appendChild(ul);
+    noticesEl.appendChild(ul);
   }
 
-  refillSelect($('key-select'), vm.keyOptions);
-  const rs = $('record-set-select');
-  refillSelect(rs, vm.recordSetOptions);
-  rs.style.display = vm.recordSetOptions.length >= 2 ? '' : 'none';
+  if (result.ok && result.contract) {
+    const prevKey = keySelect.value;
+    keySelect.innerHTML = '';
+    for (const name of vm.keyOptions) {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      keySelect.appendChild(opt);
+    }
+    if ([...keySelect.options].some(o => o.value === prevKey)) keySelect.value = prevKey;
+    else keySelect.value = 'none';
 
-  updateRawOutput();
-}
-
-function refillSelect(select, options) {
-  const previous = select.value;
-  select.textContent = '';
-  for (const o of options) {
-    const opt = document.createElement('option');
-    opt.value = o;
-    opt.textContent = o;
-    select.appendChild(opt);
+    if (vm.recordSetOptions && vm.recordSetOptions.length > 0) {
+      const prevRs = recordSetSelect.value;
+      recordSetSelect.innerHTML = '<option value="">(auto)</option>';
+      for (const id of vm.recordSetOptions) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = id;
+        recordSetSelect.appendChild(opt);
+      }
+      if ([...recordSetSelect.options].some(o => o.value === prevRs)) recordSetSelect.value = prevRs;
+      else recordSetSelect.value = '';
+      showRecordSet();
+    } else {
+      hideRecordSet();
+    }
   }
-  if (options.includes(previous)) select.value = previous;
+
+  showRaw();
 }
 
-function updateRawOutput() {
-  if (!state.vm) return;
-  $('raw-output').textContent = state.mode === 'contract' ? state.vm.contractText : state.vm.reportText;
+function showRaw() {
+  if (!lastViewModel) { rawOutput.textContent = ''; return; }
+  rawOutput.textContent = shown === 'contract' ? lastViewModel.contractText : lastViewModel.reportText;
 }
+
+showContractBtn.addEventListener('click', () => { shown = 'contract'; showRaw(); });
+showReportBtn.addEventListener('click', () => { shown = 'report'; showRaw(); });
+
+copyBtn.addEventListener('click', async () => {
+  const text = rawOutput.textContent || '';
+  try {
+    await navigator.clipboard.writeText(text);
+    const prev = copyBtn.textContent;
+    copyBtn.textContent = 'Copied';
+    setTimeout(() => { copyBtn.textContent = prev; }, 2000);
+  } catch {}
+});
+
+downloadBtn.addEventListener('click', () => {
+  const text = rawOutput.textContent || '';
+  const blob = new Blob([text], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (shown === 'contract' ? 'contract' : 'report') + '.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+
+generateButton.addEventListener('click', generate);
+keySelect.addEventListener('change', generate);
+recordSetSelect.addEventListener('change', generate);
+
+sourceInput.addEventListener('input', () => {
+  currentText = sourceInput.value;
+  currentBytes = null;
+  currentName = 'pasted';
+  resetSelects();
+});
+
+sourceFile.addEventListener('change', async () => {
+  const file = sourceFile.files && sourceFile.files[0];
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  currentBytes = bytes;
+  currentName = file.name;
+  try { currentText = new TextDecoder('utf-8').decode(bytes); } catch { currentText = ''; }
+  sourceInput.value = currentText;
+  resetSelects();
+  generate();
+});
 
 async function loadFixture(name) {
+  resetSelects();
   const path = 'test/fixtures/' + name;
   try {
-    const response = await fetch(path);
-    if (!response.ok) throw new Error('status ' + response.status);
-    const buffer = await response.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    state.bytes = bytes;
-    state.name = name;
-    $('source-input').value = new TextDecoder().decode(bytes);
+    const resp = await fetch(path);
+    if (!resp.ok) throw new Error(resp.statusText);
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    currentBytes = bytes;
+    currentName = name;
+    currentText = new TextDecoder('utf-8').decode(bytes);
+    sourceInput.value = currentText;
     generate();
-  } catch (_e) {
-    $('result').textContent = 'Could not load ' + path;
+  } catch {
+    verdictEl.textContent = '';
+    verdictEl.removeAttribute('data-verdict');
+    summaryEl.textContent = '';
+    attributesEl.innerHTML = '';
+    noticesEl.innerHTML = '';
+    rawOutput.textContent = 'Could not load ' + path;
   }
 }
 
-function bind() {
-  $('generate-button').addEventListener('click', () => {
-    state.bytes = null;
-    state.name = 'pasted';
-    generate();
-  });
-
-  $('source-file').addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    state.bytes = bytes;
-    state.name = file.name;
-    $('source-input').value = new TextDecoder().decode(bytes);
-    generate();
-  });
-
-  for (const btn of document.querySelectorAll('[data-fixture]')) {
-    btn.addEventListener('click', () => loadFixture(btn.getAttribute('data-fixture')));
-  }
-
-  $('source-input').addEventListener('input', () => {
-    state.bytes = null;
-    state.name = 'pasted';
-  });
-
-  $('key-select').addEventListener('change', generate);
-  $('record-set-select').addEventListener('change', generate);
-
-  $('show-contract').addEventListener('click', () => { state.mode = 'contract'; updateRawOutput(); });
-  $('show-report').addEventListener('click', () => { state.mode = 'report'; updateRawOutput(); });
-
-  $('copy-output').addEventListener('click', async () => {
-    const btn = $('copy-output');
-    const text = $('raw-output').textContent;
-    try {
-      await navigator.clipboard.writeText(text);
-      const original = btn.textContent;
-      btn.textContent = 'Copied';
-      setTimeout(() => { btn.textContent = original; }, 2000);
-    } catch (_e) {}
-  });
-
-  $('download-output').addEventListener('click', () => {
-    const text = $('raw-output').textContent;
-    const blob = new Blob([text], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = state.mode === 'contract' ? 'contract.json' : 'report.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(a.href);
-  });
+for (const btn of document.querySelectorAll('button[data-fixture]')) {
+  btn.addEventListener('click', () => loadFixture(btn.getAttribute('data-fixture')));
 }
 
-bind();
+resetSelects();

@@ -5,66 +5,102 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NSC-GEN playground</title>
 <style>
-body { font-family: system-ui, sans-serif; margin: 12px; max-width: 960px; }
-h1 { font-size: 20px; margin: 4px 0 12px; }
-label { display: block; margin: 6px 0 2px; font-size: 13px; font-weight: 600; }
-textarea, input[type=text], input[type=file], select { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 13px; }
-textarea { min-height: 120px; font-family: monospace; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
-.row > div { flex: 1 1 160px; min-width: 0; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-button { padding: 6px 10px; font-family: inherit; font-size: 13px; cursor: pointer; }
-.panel { border: 1px solid #ddd; padding: 8px; margin: 8px 0; border-radius: 4px; }
-#attributes { overflow-x: auto; margin: 8px 0; }
-#attributes table { border-collapse: collapse; width: 100%; font-size: 13px; }
-#attributes th, #attributes td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; vertical-align: top; }
-#verdict { font-weight: 700; margin: 4px 0; }
-#verdict[data-verdict=ready] { color: #063; }
-#verdict[data-verdict=refused] { color: #a00; }
-#summary { margin: 4px 0; font-size: 13px; }
-#notices ul { padding-left: 20px; margin: 4px 0; }
-#notices li { margin: 2px 0; font-size: 13px; }
-#raw-output { background: #f6f6f6; padding: 8px; overflow: auto; max-height: 420px; font-size: 12px; white-space: pre; }
+body { font-family: system-ui, sans-serif; margin: 1rem; max-width: 56rem; }
+h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
+label { display: block; margin-top: 0.5rem; font-weight: 600; }
+input, textarea, select, button { font: inherit; box-sizing: border-box; }
+input[type=text], select, textarea { width: 100%; padding: 0.25rem; }
+textarea { height: 10rem; font-family: ui-monospace, monospace; }
+.hint { color: #555; font-size: 0.85rem; margin: 0.15rem 0 0.25rem; }
+button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
+#verdict[data-verdict=ready] { color: #0a6; font-weight: 700; }
+#verdict[data-verdict=refused] { color: #a30; font-weight: 700; }
+#attributes { overflow-x: auto; margin-top: 0.5rem; }
+#attributes table { border-collapse: collapse; width: 100%; }
+#attributes th, #attributes td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+#notices ul { list-style: disc; padding-left: 1.25rem; }
+#notices .code { font-family: ui-monospace, monospace; }
+#raw-output { background: #f7f7f7; padding: 0.5rem; max-height: 24rem; overflow: auto; font-family: ui-monospace, monospace; font-size: 0.85rem; white-space: pre; }
+.hidden { display: none; }
+.row { margin-top: 0.5rem; }
 </style>
 </head>
 <body>
 <h1>NSC-GEN playground</h1>
-<div class="panel">
-  <label for="source-input">Source</label>
-  <textarea id="source-input"></textarea>
-  <div class="row">
-    <div><label for="source-file">File</label><input id="source-file" type="file"></div>
-    <div><label for="delimiter-input">Delimiter</label><input id="delimiter-input" type="text"></div>
-  </div>
-  <div class="row">
-    <div><label for="system-input">System</label><input id="system-input" type="text"></div>
-    <div><label for="contract-id-input">Contract id</label><input id="contract-id-input" type="text"></div>
-    <div><label for="entity-name-input">Entity name</label><input id="entity-name-input" type="text"></div>
-    <div><label for="decided-by-input">Decided by</label><input id="decided-by-input" type="text"></div>
-  </div>
-  <div class="actions">
-    <button id="generate-button" type="button">Generate</button>
-    <button type="button" data-fixture="teams.csv">Load teams.csv</button>
-    <button type="button" data-fixture="jira-search.json">Load jira-search.json</button>
-  </div>
-  <div class="row">
-    <div><label for="key-select">Key</label><select id="key-select"></select></div>
-    <div><label for="record-set-select">Record set</label><select id="record-set-select"></select></div>
-  </div>
+
+<label for="source-input">Source text</label>
+<textarea id="source-input"></textarea>
+
+<div class="row">
+<label for="source-file">Or choose a file</label>
+<input id="source-file" type="file">
 </div>
-<div id="result" class="panel">
-  <div id="verdict"></div>
-  <div id="summary"></div>
-  <div id="attributes"></div>
-  <div id="notices"></div>
-  <div class="actions">
-    <button id="show-contract" type="button">Show contract</button>
-    <button id="show-report" type="button">Show report</button>
-    <button id="copy-output" type="button">Copy</button>
-    <button id="download-output" type="button">Download</button>
-  </div>
-  <pre id="raw-output"></pre>
+
+<div class="row">
+<button type="button" data-fixture="teams.csv">Load teams.csv</button>
+<button type="button" data-fixture="jira-search.json">Load jira-search.json</button>
 </div>
-<script type="module" src="playground/main.mjs"></script>
+
+<div class="row">
+<label for="delimiter-input">CSV delimiter</label>
+<input id="delimiter-input" type="text" placeholder="auto" aria-describedby="delimiter-input-hint">
+<p class="hint" id="delimiter-input-hint">Leave empty to detect comma, semicolon, tab or |. Type one character to force it, e.g. ; for a European Excel export.</p>
+</div>
+
+<div class="row">
+<label for="system-input">Source system</label>
+<input id="system-input" type="text" placeholder="e.g. workday" aria-describedby="system-input-hint">
+<p class="hint" id="system-input-hint">The system the data was exported from. Recorded as source.system. Empty means unknown.</p>
+</div>
+
+<div class="row">
+<label for="contract-id-input">Contract id</label>
+<input id="contract-id-input" type="text" placeholder="e.g. nsc:hr-employees" aria-describedby="contract-id-input-hint">
+<p class="hint" id="contract-id-input-hint">One stable id per data source, the same for every new export of it: prefix:name, no spaces. SDD keeps your mapping decisions only while it stays the same. Empty means an id made from this file's hash, which changes with every file.</p>
+</div>
+
+<div class="row">
+<label for="entity-name-input">Entity name</label>
+<input id="entity-name-input" type="text" placeholder="e.g. employee" aria-describedby="entity-name-input-hint">
+<p class="hint" id="entity-name-input-hint">What one record is, as a singular noun. Empty means row (CSV) or record (JSON).</p>
+</div>
+
+<div class="row">
+<label for="decided-by-input">Decided by</label>
+<input id="decided-by-input" type="text" placeholder="e.g. your name" aria-describedby="decided-by-input-hint">
+<p class="hint" id="decided-by-input-hint">Who chose the key; recorded with that choice. Empty means caller.</p>
+</div>
+
+<div class="row">
+<label for="key-select">Key</label>
+<select id="key-select" aria-describedby="key-select-hint"><option value="none">none</option></select>
+<p class="hint" id="key-select-hint">The field that uniquely identifies each record. none keeps the identity provisional. A field missing or empty in any record is refused (E07).</p>
+</div>
+
+<div class="row hidden" id="record-set-field">
+<label for="record-set-select">Record set</label>
+<select id="record-set-select" aria-describedby="record-set-select-hint"><option value="">(auto)</option></select>
+<p class="hint" id="record-set-select-hint">For JSON holding several lists: which list holds the records.</p>
+</div>
+
+<div class="row">
+<button id="generate-button" type="button">Generate</button>
+</div>
+
+<div id="result" class="row">
+<p id="verdict"></p>
+<p id="summary"></p>
+<div id="attributes"></div>
+<div id="notices"></div>
+<div class="row">
+<button id="show-contract" type="button">Contract</button>
+<button id="show-report" type="button">Report</button>
+<button id="copy-output" type="button">Copy</button>
+<button id="download-output" type="button">Download</button>
+</div>
+<pre id="raw-output"></pre>
+</div>
+
+<script type="module" src="./playground/main.mjs"></script>
 </body>
 </html>
