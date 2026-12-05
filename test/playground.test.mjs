@@ -91,6 +91,7 @@ if(existsSync(fileURLToPath(SRC))) {
   const field=innerOf('record-set-field'),inField=field===null?[]:[...field.matchAll(/<([a-z][\w:-]*)\b([^>]*)>/gi)].map(([,n,raw])=>({name:n.toLowerCase(),attrs:attrsOf(raw)}));
   assert(inField.some(t=>t.name==='select'&&t.attrs.id==='record-set-select') && inField.some(t=>t.attrs.id==='record-set-select-hint') && inField.some(t=>t.name==='label'&&t.attrs.for==='record-set-select'),'Helper text: record-set-field holds the record-set select, its label and its hint');
   assert(mainSource.includes('record-set-field'),'Helper text: main.mjs shows and hides record-set-field');
+  assert(mainSource.includes('(auto)'),'FR-78: main.mjs offers the (auto) record-set option');
   assert(['teams.csv','jira-search.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: two fixture buttons identify the supplied files');
   assert(has('result'),'FR-73: page contains the result destination');
   assert(has('verdict'),'FR-74: page contains the verdict element');
