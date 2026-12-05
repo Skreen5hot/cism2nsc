@@ -86,6 +86,11 @@ if(existsSync(fileURLToPath(SRC))) {
     assert(textOf(id+'-hint')===hint,`Helper text: ${id}-hint holds exactly the specified hint`);
     if(placeholder!==null) assert(control?.attrs.placeholder===placeholder,`Helper text: ${id} has the placeholder ${placeholder}`);
   }
+  // record-set-field holds the select, its label and its hint, so all three hide together (nesting-aware).
+  const innerOf=id=>{for(const m of clean.matchAll(/<([a-z][\w:-]*)\b([^>]*)>/gi)) if(attrsOf(m[2]).id===id){const name=m[1].toLowerCase(),re=new RegExp('<(\\/?)'+name+'\\b[^>]*>','gi');re.lastIndex=m.index+m[0].length;let depth=1,x;while((x=re.exec(clean))){depth+=x[1]?-1:1;if(depth===0)return clean.slice(m.index+m[0].length,x.index);}return null;}return null;};
+  const field=innerOf('record-set-field'),inField=field===null?[]:[...field.matchAll(/<([a-z][\w:-]*)\b([^>]*)>/gi)].map(([,n,raw])=>({name:n.toLowerCase(),attrs:attrsOf(raw)}));
+  assert(inField.some(t=>t.name==='select'&&t.attrs.id==='record-set-select') && inField.some(t=>t.attrs.id==='record-set-select-hint') && inField.some(t=>t.name==='label'&&t.attrs.for==='record-set-select'),'Helper text: record-set-field holds the record-set select, its label and its hint');
+  assert(mainSource.includes('record-set-field'),'Helper text: main.mjs shows and hides record-set-field');
   assert(['teams.csv','jira-search.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: two fixture buttons identify the supplied files');
   assert(has('result'),'FR-73: page contains the result destination');
   assert(has('verdict'),'FR-74: page contains the verdict element');

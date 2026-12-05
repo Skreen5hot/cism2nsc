@@ -11,6 +11,7 @@ NSC-GEN turns a BIBSS structural model (CISM) into a Normalized Source Contract 
 | Change | Where | Why |
 | --- | --- | --- |
 | Hint text under `delimiter-input`, `system-input`, `contract-id-input`, `entity-name-input`, `decided-by-input`, `key-select` and `record-set-select`, and a placeholder in each of the five text inputs | FR-71, FR-78, "Helper text" in §10, T-14 | People need to know what to type, and the contract id must be chosen with care |
+| The record-set select, its label and its hint are hidden together, in `record-set-field` | "Helper text" in §10, T-14 | Found in review of the first v0.3.5 build: the select was hidden and its label and hint were left behind |
 
 Earlier changes are listed in the versions they belong to: v0.3.4 in `NSC-GEN-V0.3.4-SPEC.md`, v0.3.3 in `NSC-GEN-V0.3.3-SPEC.md`, v0.3.2 in `NSC-GEN-V0.3.2-SPEC.md`, v0.3.1 in `NSC-GEN-V0.3.1-SPEC.md`, v0.3 in `NSC-GEN-V0.3-SPEC.md`.
 
@@ -326,7 +327,7 @@ A single static page for inspecting the generator by eye, and a command line. Ne
 | FR-78 | Two selects, filled after the first successful run: `key-select` (each attribute name held by exactly one attribute, of kind other than `object` with max 1, plus `none`, default `none`) and `record-set-select` (the candidates of FR-12, shown only when there are two or more). Changing either generates again from the same input. |
 | FR-79 | Two buttons, `show-contract` and `show-report`, switch a `<pre>` with id `raw-output` between the contract and the validator report, each as JSON indented by two spaces. Buttons `copy-output` and `download-output` copy or download what is shown; after a successful copy the copy button reads `Copied` for about two seconds. At a width of 360 CSS pixels the page does not scroll sideways. |
 
-**Helper text.** Each control below is followed by a hint element with id `<control id>-hint` that holds exactly the hint text, as plain text. The control names that element in its `aria-describedby`. Each text input has exactly the placeholder given. A hint is shown and hidden with its control.
+**Helper text.** Each control below is followed by a hint element with id `<control id>-hint` that holds exactly the hint text, as plain text. The control names that element in its `aria-describedby`. Each text input has exactly the placeholder given. A hint is shown and hidden with its control. The record-set select, its label and its hint sit together in one element with id `record-set-field`, and that whole element is hidden whenever the select is not shown (FR-78), so no label or hint is left without its control.
 
 | Control | Placeholder | Hint |
 | --- | --- | --- |
@@ -440,7 +441,7 @@ Both are generated with `fromSource`, the fixture's file name, and `generatedAt`
 | T-11 | FR-60, FR-61 | 500 JSON and CSV inputs generated from a fixed seed, each in a class with a stated expected outcome. An input of a supported class MUST give `ok` with a valid, ready contract. An input built to be refused MUST give the error code documented for its class (`E03`, `E05`, `E06` or `E09`). Any other result, and any `E99`, fails the test. The generator puts members of every section 6 row first, so a defect like v0.1's FR-40 cannot hide |
 | T-12 | FR-24, FR-50 | For both fixtures, each attribute's member is present in exactly `evidence.occurrences` source records. A member is present in a record when its locator, with a final `[*]` removed, selects a node there; a null value counts as present |
 | T-13 | FR-80 to FR-82 | CLI output, options and exit codes, including `--contract-id`, `--entity-name` and `--decided-by`, and a `--contract-id` that is not a stable id (exit 1, `E02`). In `test/cli.test.mjs` |
-| T-14 | FR-70 to FR-79 | `toViewModel` for a ready and a refused result; `index.html` contains each id named in §10 (the four inputs of FR-71 included), the viewport element and exactly one `<style>` element; each control under "Helper text" has its hint, linked by `aria-describedby`, and its placeholder, with the exact text; `playground/main.mjs` names each of those four input ids. In `test/playground.test.mjs` |
+| T-14 | FR-70 to FR-79 | `toViewModel` for a ready and a refused result; `index.html` contains each id named in §10 (the four inputs of FR-71 included), the viewport element and exactly one `<style>` element; each control under "Helper text" has its hint, linked by `aria-describedby`, and its placeholder, with the exact text; `record-set-field` holds the record-set select, its label and its hint, and `playground/main.mjs` names it; `playground/main.mjs` names each of those four input ids. In `test/playground.test.mjs` |
 
 T-12 is the test that ties the contract back to the data: a locator that points nowhere fails it even when the contract is valid. It uses `test/jsonpath-eval.mjs`; for CSV it compares the column locator with the trimmed headers.
 
