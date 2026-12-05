@@ -3,49 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NSC-GEN Playground</title>
+<title>NSC-GEN playground</title>
 <style>
-body { font-family: system-ui, sans-serif; margin: 1rem; }
-h1 { font-size: 1.2rem; margin: 0 0 0.5rem; }
-.controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
-label { display: inline-flex; align-items: center; gap: 0.25rem; }
-textarea { width: 100%; min-height: 10rem; box-sizing: border-box; font-family: ui-monospace, monospace; }
-input, select, button, textarea { font: inherit; }
-#attributes { overflow-x: auto; margin: 0.5rem 0; }
-#attributes table { border-collapse: collapse; width: 100%; }
-#attributes th, #attributes td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; }
-#verdict { font-weight: bold; }
-#verdict[data-verdict="ready"] { color: #060; }
-#verdict[data-verdict="refused"] { color: #b00; }
-#notices { list-style: none; padding-left: 0; }
-#notices li { margin: 0.25rem 0; }
-#raw-output { background: #f6f6f6; padding: 0.5rem; overflow-x: auto; white-space: pre; max-width: 100%; }
+body { font-family: system-ui, sans-serif; margin: 12px; max-width: 960px; }
+h1 { font-size: 20px; margin: 4px 0 12px; }
+label { display: block; margin: 6px 0 2px; font-size: 13px; font-weight: 600; }
+textarea, input[type=text], input[type=file], select { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 13px; }
+textarea { min-height: 120px; font-family: monospace; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.row > div { flex: 1 1 160px; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+button { padding: 6px 10px; font-family: inherit; font-size: 13px; cursor: pointer; }
+.panel { border: 1px solid #ddd; padding: 8px; margin: 8px 0; border-radius: 4px; }
+#attributes { overflow-x: auto; margin: 8px 0; }
+#attributes table { border-collapse: collapse; width: 100%; font-size: 13px; }
+#attributes th, #attributes td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; vertical-align: top; }
+#verdict { font-weight: 700; margin: 4px 0; }
+#verdict[data-verdict=ready] { color: #063; }
+#verdict[data-verdict=refused] { color: #a00; }
+#summary { margin: 4px 0; font-size: 13px; }
+#notices ul { padding-left: 20px; margin: 4px 0; }
+#notices li { margin: 2px 0; font-size: 13px; }
+#raw-output { background: #f6f6f6; padding: 8px; overflow: auto; max-height: 420px; font-size: 12px; white-space: pre; }
 </style>
 </head>
 <body>
-<h1>NSC-GEN Playground</h1>
-<div class="controls">
-  <button data-fixture="teams.csv">Load teams.csv</button>
-  <button data-fixture="jira-search.json">Load jira-search.json</button>
-  <label>File <input id="source-file" type="file"></label>
-  <label>Delimiter <input id="delimiter-input" type="text" value=""></label>
-  <button id="generate-button">Generate</button>
-</div>
-<textarea id="source-input" placeholder="Paste CSV or JSON here"></textarea>
-<div id="result">
-  <p id="verdict" data-verdict="">Not generated</p>
-  <p id="summary"></p>
-  <div class="controls">
-    <label>Key <select id="key-select"></select></label>
-    <label>Record set <select id="record-set-select" hidden></select></label>
+<h1>NSC-GEN playground</h1>
+<div class="panel">
+  <label for="source-input">Source</label>
+  <textarea id="source-input"></textarea>
+  <div class="row">
+    <div><label for="source-file">File</label><input id="source-file" type="file"></div>
+    <div><label for="delimiter-input">Delimiter</label><input id="delimiter-input" type="text"></div>
   </div>
+  <div class="row">
+    <div><label for="system-input">System</label><input id="system-input" type="text"></div>
+    <div><label for="contract-id-input">Contract id</label><input id="contract-id-input" type="text"></div>
+    <div><label for="entity-name-input">Entity name</label><input id="entity-name-input" type="text"></div>
+    <div><label for="decided-by-input">Decided by</label><input id="decided-by-input" type="text"></div>
+  </div>
+  <div class="actions">
+    <button id="generate-button" type="button">Generate</button>
+    <button type="button" data-fixture="teams.csv">Load teams.csv</button>
+    <button type="button" data-fixture="jira-search.json">Load jira-search.json</button>
+  </div>
+  <div class="row">
+    <div><label for="key-select">Key</label><select id="key-select"></select></div>
+    <div><label for="record-set-select">Record set</label><select id="record-set-select"></select></div>
+  </div>
+</div>
+<div id="result" class="panel">
+  <div id="verdict"></div>
+  <div id="summary"></div>
   <div id="attributes"></div>
-  <ul id="notices"></ul>
-  <div class="controls">
-    <button id="show-contract">Contract</button>
-    <button id="show-report">Report</button>
-    <button id="copy-output">Copy</button>
-    <button id="download-output">Download</button>
+  <div id="notices"></div>
+  <div class="actions">
+    <button id="show-contract" type="button">Show contract</button>
+    <button id="show-report" type="button">Show report</button>
+    <button id="copy-output" type="button">Copy</button>
+    <button id="download-output" type="button">Download</button>
   </div>
   <pre id="raw-output"></pre>
 </div>

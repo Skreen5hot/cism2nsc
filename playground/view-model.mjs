@@ -1,95 +1,96 @@
-export function toViewModel(result, options) {
-  const opts = options || {};
-  const sampled = opts.sampled === true;
-  const notices = normalizeNotices(result && result.notices);
+// Pure view model for the playground (FR-74..FR-79). No DOM, no clock, no I/O.
 
-  if (!result || !result.ok || !result.contract) {
-    const err = (result && result.error) || null;
-    const code = err && err.code ? err.code : '';
-    const msg = err && err.message ? err.message : '';
-    const verdict = code ? (msg ? 'REFUSED: ' + code + ' ' + msg : 'REFUSED: ' + code) : 'REFUSED';
-    return {
-      verdict,
-      verdictKey: 'refused',
-      summary: '',
-      rows: [],
-      notices,
-      keyOptions: [],
-      recordSetOptions: collectRecordSetOptions(notices),
-      contractText: '',
-      reportText: result && result.report ? JSON.stringify(result.report, null, 2) : ''
-    };
-  }
+function mapNotices(notices) {
+  const list = Array.isArray(notices) ? notices : [];
+  return list.map((n) => ({
+    code: String(n && n.code != null ? n.code : ''),
+    message: String(n && n.message != null ? n.message : ''),
+    items: Array.isArray(n && n.items) ? n.items.slice() : []
+  }));
+}
 
-  const contract = result.contract;
-  const entity = (contract.entities && contract.entities[0]) || null;
-  const attributes = (entity && entity.attributes) || [];
-  const ext = (contract.extensions && contract.extensions['nsc-gen:generation']) || {};
-  const omitted = Array.isArray(ext.omitted) ? ext.omitted : [];
-  const multilineList = Array.isArray(ext.multiline) ? ext.multiline : [];
-  const multilineMap = new Map(multilineList.map(m => [m.node, m.count]));
-
-  const examined = attributes.length > 0 ? attributes[0].evidence.sampleSize : 0;
-  let summary = examined + ' records examined, ' + attributes.length + ' attributes written, ' + omitted.length + ' members left out';
-  if (sampled && ext.sampling && ext.sampling.applied) {
-    summary += ', sample of ' + ext.sampling.sampledRecords + ' records';
-  }
-
-  const rows = attributes.map(a => {
-    const nodeKey = decodeIdTail(a.id).replace(/%20/g, ' ');
-    const mc = multilineMap.has(nodeKey) ? String(multilineMap.get(nodeKey)) : '';
+function attributeRows(attrs, multilineList) {
+  const ml = new Map();
+  for (const m of multilineList) ml.set(m.node, m.count);
+  return attrs.map((a) => {
+    const node = a.id.slice(4).replace(/%20/g, ' ');
+    const count = ml.has(node) ? String(ml.get(node)) : '';
     return [
       a.name,
       a.value.kind,
       String(a.value.cardinality.max),
       a.source.locator.expression,
       a.evidence.occurrences + ' of ' + a.evidence.sampleSize,
-      mc
+      count
     ];
   });
+}
 
-  const nameCounts = new Map();
-  for (const a of attributes) nameCounts.set(a.name, (nameCounts.get(a.name) || 0) + 1);
-  const keyOptions = ['none'];
-  for (const a of attributes) {
-    if (a.value.kind !== 'object' && a.value.cardinality.max === 1 && nameCounts.get(a.name) === 1) {
-      keyOptions.push(a.name);
-    }
+function keyOptionsFor(attrs) {
+  const counts = new Map();
+  for (const a of attrs) counts.set(a.name, (counts.get(a.name) || 0) + 1);
+  const eligible = [];
+  for (const a of attrs) {
+    if (a.value.kind === 'object') continue;
+    if (a.value.cardinality.max !== 1) continue;
+    if (counts.get(a.name) !== 1) continue;
+    eligible.push(a.name);
+  }
+  return ['none', ...eligible];
+}
+
+function recordSetOptionsFor(notices) {
+  const n03 = notices.find((n) => n.code === 'NSC-GEN-N03');
+  return n03 ? n03.items.slice() : [];
+}
+
+export function toViewModel(result, options) {
+  const sampled = !!(options && options.sampled);
+  const notices = mapNotices(result && result.notices);
+
+  if (!result || !result.ok || !result.contract) {
+    const err = (result && result.error) || null;
+    const verdict = err
+      ? ('REFUSED: ' + err.code + (err.message ? ' ' + err.message : ''))
+      : 'REFUSED:';
+    return {
+      verdict,
+      verdictKey: 'refused',
+      summary: '',
+      rows: [],
+      notices,
+      keyOptions: ['none'],
+      recordSetOptions: recordSetOptionsFor(notices),
+      contractText: '',
+      reportText: result && result.report ? JSON.stringify(result.report, null, 2) : ''
+    };
+  }
+
+  const contract = result.contract;
+  const entity = (contract.entities && contract.entities[0]) || { attributes: [] };
+  const attrs = entity.attributes || [];
+  const ext = (contract.extensions && contract.extensions['nsc-gen:generation']) || {};
+  const omitted = Array.isArray(ext.omitted) ? ext.omitted : [];
+  const multiline = Array.isArray(ext.multiline) ? ext.multiline : [];
+  const sampleSize = attrs.length > 0 ? attrs[0].evidence.sampleSize : 0;
+
+  let summary =
+    sampleSize + ' records examined, ' +
+    attrs.length + ' attributes written, ' +
+    omitted.length + ' members left out';
+  if (sampled && ext.sampling && ext.sampling.applied) {
+    summary += ', sample of ' + ext.sampling.sampledRecords + ' records';
   }
 
   return {
     verdict: 'READY',
     verdictKey: 'ready',
     summary,
-    rows,
+    rows: attributeRows(attrs, multiline),
     notices,
-    keyOptions,
-    recordSetOptions: collectRecordSetOptions(notices),
+    keyOptions: keyOptionsFor(attrs),
+    recordSetOptions: recordSetOptionsFor(notices),
     contractText: JSON.stringify(contract, null, 2),
     reportText: result.report ? JSON.stringify(result.report, null, 2) : ''
   };
-}
-
-function normalizeNotices(input) {
-  if (!Array.isArray(input)) return [];
-  return input.map(n => ({
-    code: n && n.code ? String(n.code) : '',
-    message: n && n.message ? String(n.message) : '',
-    items: Array.isArray(n && n.items) ? n.items.slice() : []
-  }));
-}
-
-function collectRecordSetOptions(notices) {
-  const out = [];
-  for (const n of notices) {
-    if (n.code === 'NSC-GEN-N03') {
-      for (const it of n.items) out.push(it);
-    }
-  }
-  return out;
-}
-
-function decodeIdTail(id) {
-  const s = typeof id === 'string' ? id : '';
-  return s.startsWith('att:') ? s.slice(4) : s;
 }
