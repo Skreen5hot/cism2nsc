@@ -64,6 +64,10 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(styles.length===1 && styles[0][1].trim().split(/\r\n|\r|\n/).length<=60,'FR-70: HTML contains exactly one style element of at most 60 content lines');
   assert(!tags.some(t=>t.name==='link'&&(t.attrs.rel||'').toLowerCase()==='stylesheet'||['script','img'].includes(t.name)&&/^(?:https?:)?\/\//i.test(t.attrs.src||'')),'FR-70: HTML loads no external stylesheet, image or script');
   assert(has('source-input','textarea') && tags.some(t=>t.name==='input'&&t.attrs.id==='source-file'&&(t.attrs.type||'').toLowerCase()==='file') && tags.some(t=>t.name==='input'&&t.attrs.id==='delimiter-input'&&(!t.attrs.type||t.attrs.type.toLowerCase()==='text')) && has('generate-button','button'),'FR-71: source, file, delimiter and generate controls have their specified elements');
+  const NAMED=['system-input','contract-id-input','entity-name-input','decided-by-input'];
+  assert(NAMED.every(id=>tags.some(t=>t.name==='input'&&t.attrs.id===id&&(!t.attrs.type||t.attrs.type.toLowerCase()==='text')&&!t.attrs.value)),'FR-71: page has empty text inputs for system, contract id, entity name and decided by');
+  const mainUrl=new URL('../playground/main.mjs',import.meta.url),mainSource=existsSync(fileURLToPath(mainUrl))?readFileSync(mainUrl,'utf8'):'';
+  assert(NAMED.every(id=>mainSource.includes(id)),'FR-73: main.mjs reads each of the four inputs');
   assert(['teams.csv','jira-search.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: two fixture buttons identify the supplied files');
   assert(has('result'),'FR-73: page contains the result destination');
   assert(has('verdict'),'FR-74: page contains the verdict element');

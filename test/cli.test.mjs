@@ -30,6 +30,13 @@ if(existsSync(fileURLToPath(CLI))) {
     const keyed=run(fixed([data,'--record-set','#/rows/[]','--key','id','--system','test-system']));
     const contract=parse(keyed.stdout);
     assert(keyed.status===0 && contract?.source?.system==='test-system' && contract?.entities?.[0]?.identity?.strategy==='direct' && contract?.collections?.[0]?.locator?.expression==='$.rows[*]','FR-81: --record-set, --key and --system reach generation');
+    const named=run(fixed([input,'--key','Team ID','--contract-id','nsc:team-register','--entity-name','team','--decided-by','A. Person','--system','registry']));
+    const want=G.fromSource(bytes,{name:'teams.csv',generatedAt:AT,key:'Team ID',contractId:'nsc:team-register',entityName:'team',decidedBy:'A. Person',system:'registry'});
+    assert(want.ok && named.status===0 && named.stdout===G.serialize(want.contract)+'\n','FR-81: --contract-id, --entity-name and --decided-by reach fromSource as contractId, entityName and decidedBy');
+    const chosen=parse(named.stdout);
+    assert(chosen?.contractId==='nsc:team-register' && chosen?.entities?.[0]?.name==='team' && chosen?.provenance?.decisions?.[0]?.by==='A. Person' && chosen?.source?.system==='registry','FR-81: the contract carries the given contract id, entity name, decider and system');
+    const unstable=run(fixed([input,'--contract-id','not a stable id']));
+    assert(unstable.status===1 && unstable.stdout==='' && /^NSC-GEN-E02\s/m.test(unstable.stderr),'FR-81, FR-82: a --contract-id that is not a stable id is refused with E02 and exit 1');
     const alternate=run([data,'--generated-at','2024-02-29T12:34:56Z']);
     assert(parse(alternate.stdout)?.provenance?.generatedAt==='2024-02-29T12:34:56Z','FR-81: --generated-at is retained exactly');
     const CLOCK='2031-06-07T08:09:10Z';
@@ -45,7 +52,7 @@ if(existsSync(fileURLToPath(CLI))) {
     assert(sampled.stderr.split(/\r?\n/).some(l=>l.trimEnd()==='NSC-GEN-N07'),'FR-80: notice without items prints its code on stderr');
     const refused=run(fixed([data,'--key','missing']));
     assert(refused.status===1 && refused.stdout==='' && /^NSC-GEN-E07\s/m.test(refused.stderr),'FR-82: a documented generation refusal exits 1 with code on stderr and no contract');
-    for(const args of [[],[join(tmp,'missing.json')],['--key'],[data,'--unknown']]) {
+    for(const args of [[],[join(tmp,'missing.json')],['--key'],[data,'--unknown'],[data,'--contract-id'],[data,'--entity-name'],[data,'--decided-by']]) {
       const result=run(args);
       assert(result.status===64 && result.stdout==='' && result.stderr.trim().length>0 && result.stderr.trim().split(/\r?\n/).length===1,'FR-82: usage errors and unreadable files exit 64 with one stderr line');
     }

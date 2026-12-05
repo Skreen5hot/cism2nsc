@@ -1,6 +1,6 @@
 # NSC-GEN: implementation plan
 
-Plan for building NSC-GEN from `NSC-GEN-V0.3.3-SPEC.md`. One module per unit, leaf modules first. Each module imports its dependencies by name and does not re-implement them. The vendored BIBSS and NSC validator are used, never copied or rewritten.
+Plan for building NSC-GEN from `NSC-GEN-V0.3.4-SPEC.md`. One module per unit, leaf modules first. Each module imports its dependencies by name and does not re-implement them. The vendored BIBSS and NSC validator are used, never copied or rewritten.
 
 Already in the workspace and not to be rebuilt: `vendor/bibss/`, `vendor/nsc-validator/`, `vendor/PROVENANCE.md`, `test/run.mjs`, `test/_assert.mjs`, `test/jsonpath-eval.mjs`, `test/fixtures/`, every `test/<module>.test.mjs`, `test/acceptance.test.mjs`.
 
