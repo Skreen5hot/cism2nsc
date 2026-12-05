@@ -68,6 +68,24 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(NAMED.every(id=>tags.some(t=>t.name==='input'&&t.attrs.id===id&&(!t.attrs.type||t.attrs.type.toLowerCase()==='text')&&!t.attrs.value)),'FR-71: page has empty text inputs for system, contract id, entity name and decided by');
   const mainUrl=new URL('../playground/main.mjs',import.meta.url),mainSource=existsSync(fileURLToPath(mainUrl))?readFileSync(mainUrl,'utf8'):'';
   assert(NAMED.every(id=>mainSource.includes(id)),'FR-73: main.mjs reads each of the four inputs');
+  // Helper text (§10): exact hint per control, linked by aria-describedby; exact placeholder per text input.
+  const HELP=[
+    ['delimiter-input','auto','Leave empty to detect comma, semicolon, tab or |. Type one character to force it, e.g. ; for a European Excel export.'],
+    ['system-input','e.g. workday','The system the data was exported from. Recorded as source.system. Empty means unknown.'],
+    ['contract-id-input','e.g. nsc:hr-employees',"One stable id per data source, the same for every new export of it: prefix:name, no spaces. SDD keeps your mapping decisions only while it stays the same. Empty means an id made from this file's hash, which changes with every file."],
+    ['entity-name-input','e.g. employee','What one record is, as a singular noun. Empty means row (CSV) or record (JSON).'],
+    ['decided-by-input','e.g. your name','Who chose the key; recorded with that choice. Empty means caller.'],
+    ['key-select',null,'The field that uniquely identifies each record. none keeps the identity provisional. A field missing or empty in any record is refused (E07).'],
+    ['record-set-select',null,'For JSON holding several lists: which list holds the records.'],
+  ];
+  const squash=t=>decode(t.replace(/<[^>]*>/g,'')).replace(/\s+/g,' ').trim();
+  const textOf=id=>{for(const m of clean.matchAll(/<([a-z][\w:-]*)\b([^>]*)>/gi)) if(attrsOf(m[2]).id===id){const rest=clean.slice(m.index+m[0].length),close=rest.search(new RegExp('<\\/'+m[1]+'\\s*>','i'));return close<0?null:squash(rest.slice(0,close));}return null;};
+  for(const [id,placeholder,hint] of HELP) {
+    const control=tags.find(t=>t.attrs.id===id&&(t.name==='input'||t.name==='select'));
+    assert(!!control && (control.attrs['aria-describedby']||'').split(/\s+/).includes(id+'-hint'),`Helper text: ${id} names ${id}-hint in aria-describedby`);
+    assert(textOf(id+'-hint')===hint,`Helper text: ${id}-hint holds exactly the specified hint`);
+    if(placeholder!==null) assert(control?.attrs.placeholder===placeholder,`Helper text: ${id} has the placeholder ${placeholder}`);
+  }
   assert(['teams.csv','jira-search.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: two fixture buttons identify the supplied files');
   assert(has('result'),'FR-73: page contains the result destination');
   assert(has('verdict'),'FR-74: page contains the verdict element');
