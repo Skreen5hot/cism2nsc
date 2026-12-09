@@ -246,7 +246,10 @@ function mapDeclared(plans, recordSet, ctx) {
       }
     }
 
-    const keySuffix = '/' + plan.key;
+    // The key's member path comes from the CISM key node FR-93 checked, as every member path does
+    // (FR-96). The raw name would be wrong: node ids escape "/" and "~" (as "~1" and "~0").
+    const keyPath = plan.paths[0];
+    const keySuffix = keyPath.keyEdge.target.id.slice(keyPath.node.id.length);
     const attributes = [];
     for (const [s, entry] of merged) {
       const a = entry.attr;
