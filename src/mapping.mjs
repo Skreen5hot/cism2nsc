@@ -173,7 +173,7 @@ export function mapAttributes(recordNode, format, sampleSize, csv, references) {
       }
       if (mlNode !== null) {
         n08.push(mlNode);
-        multilineList.push({ node: mlNode, count: mlCount });
+        multilineList.push({ node: mlNode, attribute: attribute.id, count: mlCount });   // FR-52 (G14)
       }
     }
   }

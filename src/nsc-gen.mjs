@@ -10,7 +10,7 @@ import { canonicalize } from '../vendor/nsc-validator/src/jcs.mjs';
 import { sha256Hex } from '../vendor/nsc-validator/vendor/sha256.mjs';
 import { BIBSS } from '../vendor/bibss/src/bibss.mjs';
 
-const BUILD = 'nsc-gen/1.1.0';
+const BUILD = 'nsc-gen/1.2.0';
 
 function toMessage(value) {
   if (typeof value === 'string') return value;

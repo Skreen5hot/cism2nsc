@@ -70,11 +70,8 @@ export function planEntities(cism, recordSet, ctx, format) {
     }
   }
 
-  for (const plan of plans) {
-    for (const p of plan.paths) {
-      if ((p.node.nullCount || 0) !== 0) return err('NSC-GEN-E12', `entity ${JSON.stringify(plan.id)}: path ${JSON.stringify(p.written)} holds a null object`);
-    }
-  }
+  // FR-92 (G13): a null object at a declared path is not a collection match (NSC D22), and is allowed.
+  // Only a sampled CISM is refused.
   if (cism.sampling && cism.sampling.applied) {
     return err('NSC-GEN-E12', `entity ${JSON.stringify(plans[0].id)}: declarations need the whole input, and the CISM describes a sample`);
   }
@@ -87,7 +84,8 @@ export function planEntities(cism, recordSet, ctx, format) {
       const bad = (why) => err('NSC-GEN-E11', `entity ${JSON.stringify(plan.id)}: key ${JSON.stringify(plan.key)} at ${JSON.stringify(p.written)} ${why}`);
       if (!edge) return bad('is not a member');
       if (!isPrimitiveNode(t)) return bad('is not a primitive with observed values');
-      if (edge.occurrences !== p.node.occurrences) return bad('is missing from some objects');
+      // The node's occurrences include its nulls, which are not matches (D22): the key must be in every other object.
+      if (edge.occurrences !== p.node.occurrences - (p.node.nullCount || 0)) return bad('is missing from some objects');
       if ((t.nullCount || 0) !== 0) return bad('is sometimes null');
       if (propertyStep(plan.key) === null) return bad('has a name no locator can hold');
       if (type !== null && t.primitiveType !== type) return bad('has a different type at another path');
@@ -215,7 +213,10 @@ function mapDeclared(plans, recordSet, ctx) {
       }
       n.N06.push(...itemsOf('NSC-GEN-N06'));
       n.N08.push(...itemsOf('NSC-GEN-N08'));
-      multiline.push(...m.multiline);
+      // FR-52 (G14): an entry names the entity's attribute, the one FR-96 merges this node into.
+      for (const e of m.multiline) {
+        multiline.push({ node: e.node, attribute: 'att:' + plan.id + encodeId(e.node.slice(objId.length)), count: e.count });
+      }
     }
 
     // FR-96: members with no values at one path join an attribute with values at another.

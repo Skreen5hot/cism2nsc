@@ -64,7 +64,7 @@ export function assembleContract(parts) {
   const rank = (id) => (order.has(id) ? order.get(id) : Number.MAX_SAFE_INTEGER);
   const multiline = [...mapped.multiline, ...(declared ? declared.multiline : [])]
     .sort((a, b) => rank(a.node) - rank(b.node))
-    .map((m) => ({ node: writeNodeId(m.node), count: m.count }));
+    .map((m) => ({ node: writeNodeId(m.node), attribute: m.attribute, count: m.count }));
 
   let sampling;
   if (cism.sampling.applied) {
