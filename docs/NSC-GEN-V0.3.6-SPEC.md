@@ -2,7 +2,7 @@
 
 Dec 8, 2026 · @Aaron Damiano
 
-**Status:** Draft, 2026-12-08. It cites NSC decision D21, which is not yet committed in `Skreen5hot/nsc`. Until the corrected D21 is committed there and pinned under "Reference" below, this draft is not final and D21 is not cited as ratified. Decisions G1 to G7 ratified by the architect on 2026-12-02; G8 decided by the architect on 2026-12-08. **Edition:** build edition, prepared for an IntegratedAgent build loop. **Q1 resolved** by the architect on 2026-12-02: the contract records the CSV dialect (FR-34). **Repository:** `Skreen5hot/cism2nsc`.
+**Status:** Final, 2026-12-08. It pins NSC decision D21, ratified by its commit in `Skreen5hot/nsc` (see "Reference" below). Decisions G1 to G7 ratified by the architect on 2026-12-02; G8 decided by the architect on 2026-12-08. **Edition:** build edition, prepared for an IntegratedAgent build loop. **Q1 resolved** by the architect on 2026-12-02: the contract records the CSV dialect (FR-34). **Repository:** `Skreen5hot/cism2nsc`.
 
 NSC-GEN turns a BIBSS structural model (CISM) into a Normalized Source Contract that is valid and ready for execution, with no human input required. It does not change BIBSS, the NSC validator or SchemaAlignment.
 
@@ -14,7 +14,7 @@ NSC-GEN turns a BIBSS structural model (CISM) into a Normalized Source Contract 
 | A contract states no `failOnIdentityCollision` | §7, §13 (G8) | The architect's decision, 2026-12-08: a collision is reported and rejected, and does not by itself stop the run |
 | The boundary for contracts with several entities | §14 | It fixes where that work starts and what it leaves out, without adding the feature now |
 
-**Reference.** NSC decision D21, amending NSC-VAL v0.3 Annex B.7 and its build edition §13.7: `Skreen5hot/nsc`, commit `<to pin: the commit that adds the corrected D21>`, path `<to pin>`, sha256 `<to pin>`. Where D21 and this specification differ on what a contract means when it is run, D21 governs.
+**Reference.** NSC decision D21, amending NSC-VAL v0.3 Annex B.7 and its build edition §13.7: `Skreen5hot/nsc`, commit `ae2faae6c677b7de6965b2b9ae395c6e8a549307`, path `docs/NSC-D21-IDENTITY.md`, sha256 `065e1e0cff340a53d29e04c949d3419d54255f3db653ea45eb71f2b3ca177476`. Where D21 and this specification differ on what a contract means when it is run, D21 governs.
 
 Earlier changes are listed in the versions they belong to: v0.3.5 in `NSC-GEN-V0.3.5-SPEC.md`, v0.3.4 in `NSC-GEN-V0.3.4-SPEC.md`, v0.3.3 in `NSC-GEN-V0.3.3-SPEC.md`, v0.3.2 in `NSC-GEN-V0.3.2-SPEC.md`, v0.3.1 in `NSC-GEN-V0.3.1-SPEC.md`, v0.3 in `NSC-GEN-V0.3-SPEC.md`.
 
