@@ -2,7 +2,7 @@
 
 Dec 9, 2026 · @Aaron Damiano
 
-**Status:** Draft for review, 2026-12-09. Not to be built until the architect accepts it. Decisions G1 to G7 ratified by the architect on 2026-12-02; G8 decided on 2026-12-08; G9 to G12 decided on 2026-12-09. It pins NSC decision D21 (see "Reference" below). **Edition:** build edition, prepared for an IntegratedAgent build loop. **Q1 resolved** by the architect on 2026-12-02: the contract records the CSV dialect (FR-34). **Repository:** `Skreen5hot/cism2nsc`.
+**Status:** Final, 2026-12-09. The architect accepted the build on 2026-12-09 at commit `6293440dca92aec3d00ab10ab7abbb0788e7048c` (`6293440`, the key-suffix fix on top of `e808375`), which replaced an accidental delete-and-restore pair with an identical file tree. Decisions G1 to G7 ratified by the architect on 2026-12-02; G8 decided on 2026-12-08; G9 to G12 decided on 2026-12-09. It pins NSC decision D21 (see "Reference" below). **Edition:** build edition, prepared for an IntegratedAgent build loop. **Q1 resolved** by the architect on 2026-12-02: the contract records the CSV dialect (FR-34). **Repository:** `Skreen5hot/cism2nsc`.
 
 NSC-GEN turns a BIBSS structural model (CISM) into a Normalized Source Contract that is valid and ready for execution, with no human input required. It does not change BIBSS, the NSC validator or SchemaAlignment.
 
