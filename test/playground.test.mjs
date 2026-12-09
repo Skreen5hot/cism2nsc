@@ -1,4 +1,4 @@
-// Pinned playground: FR-70..FR-79 (T-14). Pure view model and HTML structure, as §10 scopes them.
+// Pinned playground: FR-70..FR-79 (T-14, with the entities input and the entity column). Pure view model and HTML structure, as §10 scopes them.
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -18,8 +18,8 @@ if(existsSync(fileURLToPath(SRC))) {
     const counts=[attrs[0].evidence.sampleSize,attrs.length,r.contract.extensions['nsc-gen:generation'].omitted.length];
     assert(typeof vm.summary==='string' && !/[\r\n]/.test(vm.summary) && counts.every(n=>new RegExp('(^|\\D)'+n+'(\\D|$)').test(vm.summary)),'FR-75: one-line summary carries examined-record, attribute and omitted-member counts');
     const multiline=new Map(r.contract.extensions['nsc-gen:generation'].multiline.map(x=>[x.node,x.count]));
-    const expected=attrs.map(a=>[a.name,a.value.kind,String(a.value.cardinality.max),a.source.locator.expression,`${a.evidence.occurrences} of ${a.evidence.sampleSize}`,multiline.has(a.id.slice(4).replace(/%20/g,' '))?String(multiline.get(a.id.slice(4).replace(/%20/g,' '))):'']);
-    assert(canon(vm.rows)===canon(expected),'FR-76: attribute rows have the six specified columns, present counts and multiline counts');
+    const expected=attrs.map(a=>[r.contract.entities[0].name,a.name,a.value.kind,String(a.value.cardinality.max),a.source.locator.expression,`${a.evidence.occurrences} of ${a.evidence.sampleSize}`,multiline.has(a.id.slice(4).replace(/%20/g,' '))?String(multiline.get(a.id.slice(4).replace(/%20/g,' '))):'']);
+    assert(canon(vm.rows)===canon(expected),'FR-76: attribute rows have the seven specified columns, the entity first, present counts and multiline counts');
     assert(canon((vm.notices||[]).map(n=>[n.code,n.items]))===canon(r.notices.map(n=>[n.code,n.items||[]])),'FR-77: view notices retain codes, ordered items and array shape');
     const eligible=attrs.filter(a=>a.value.kind!=='object'&&a.value.cardinality.max===1).map(a=>a.name),options=vm.keyOptions||[];
     assert(eligible.every(n=>options.includes(n)) && options.filter(n=>n!==''&&n!=='none').every(n=>eligible.includes(n)),'FR-78: key options contain eligible names and exclude opaque or list attributes');
@@ -29,6 +29,25 @@ if(existsSync(fileURLToPath(SRC))) {
       assert(typeof text==='string' && /\n  "/.test(text) && !/\n\t/.test(text),'FR-79: contract and report are shown with two-space indentation');
     }
     assert(canon(r)===before,'FR-74: pure view-model conversion leaves the result unchanged');
+  }
+  {
+    // FR-75, FR-76, FR-78 on the Annex C result: entity column, rows entity by entity, references, key options.
+    const contract=JSON.parse(read('jira-users')),r={ok:true,contract,report:V.validate(contract),notices:[{code:'NSC-GEN-N01',message:'Envelope.',items:['#/startAt','#/total']}],error:null};
+    const before=canon(r),vm=run(r);
+    assert(vm.verdict==='READY' && vm.verdictKey==='ready','FR-74: Annex C is READY');
+    assert(canon(vm.rows)===canon([
+      ['issue','key','string','1','$.key','3 of 3',''],
+      ['issue','fields.summary','string','1','$.fields.summary','3 of 3',''],
+      ['issue','fields.assignee','reference to User','1','$.fields.assignee.accountId','3 of 3',''],
+      ['issue','fields.reporter','reference to User','1','$.fields.reporter.accountId','3 of 3',''],
+      ['User','accountId','string','1','$.accountId','6 of 6',''],
+      ['User','displayName','string','1','$.displayName','5 of 6',''],
+      ['User','active','boolean','1','$.active','1 of 6',''],
+    ]),'FR-76: Annex C rows go entity by entity, with the entity\'s name first and kind "reference to User" for a reference');
+    assert(typeof vm.summary==='string' && !/[\r\n]/.test(vm.summary) && [3,2].every(n=>new RegExp('(^|\\D)'+n+'(\\D|$)').test(vm.summary)),'FR-75: the Annex C summary is one line with the records examined and the entities written');
+    const options=(vm.keyOptions||[]).filter(n=>n!==''&&n!=='none');
+    assert(canon([...options].sort())===canon(['fields.summary','key']),'FR-78: key options hold the record entity\'s eligible names only, without the references or the User\'s attributes');
+    assert(canon(r)===before,'FR-74: the Annex C result is unchanged by the view model');
   }
   const duplicate=result('jira-search');duplicate.contract.entities[0].attributes[1].name='key';
   duplicate.contract.provenance.contractSha256=V.hash(duplicate.contract);duplicate.report=V.validate(duplicate.contract);
@@ -77,11 +96,12 @@ if(existsSync(fileURLToPath(SRC))) {
     ['decided-by-input','e.g. your name','Who chose the key; recorded with that choice. Empty means caller.'],
     ['key-select',null,'The field that uniquely identifies each record. none keeps the identity provisional. A field missing or empty in any record is refused (E07).'],
     ['record-set-select',null,'For JSON holding several lists: which list holds the records.'],
+    ['entities-input','e.g. [{"id": "user", "key": "accountId", "paths": ["#/issues/[]/fields/assignee"]}]','Optional, JSON. Nested objects to make entities of their own: an id, the key member, and the paths, written as node ids like those in the notices. Several paths may share one entity. Empty means none.'],
   ];
   const squash=t=>decode(t.replace(/<[^>]*>/g,'')).replace(/\s+/g,' ').trim();
   const textOf=id=>{for(const m of clean.matchAll(/<([a-z][\w:-]*)\b([^>]*)>/gi)) if(attrsOf(m[2]).id===id){const rest=clean.slice(m.index+m[0].length),close=rest.search(new RegExp('<\\/'+m[1]+'\\s*>','i'));return close<0?null:squash(rest.slice(0,close));}return null;};
   for(const [id,placeholder,hint] of HELP) {
-    const control=tags.find(t=>t.attrs.id===id&&(t.name==='input'||t.name==='select'));
+    const control=tags.find(t=>t.attrs.id===id&&(t.name==='input'||t.name==='select'||t.name==='textarea'));
     assert(!!control && (control.attrs['aria-describedby']||'').split(/\s+/).includes(id+'-hint'),`Helper text: ${id} names ${id}-hint in aria-describedby`);
     assert(textOf(id+'-hint')===hint,`Helper text: ${id}-hint holds exactly the specified hint`);
     if(placeholder!==null) assert(control?.attrs.placeholder===placeholder,`Helper text: ${id} has the placeholder ${placeholder}`);
@@ -92,7 +112,11 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(inField.some(t=>t.name==='select'&&t.attrs.id==='record-set-select') && inField.some(t=>t.attrs.id==='record-set-select-hint') && inField.some(t=>t.name==='label'&&t.attrs.for==='record-set-select'),'Helper text: record-set-field holds the record-set select, its label and its hint');
   assert(mainSource.includes('record-set-field'),'Helper text: main.mjs shows and hides record-set-field');
   assert(mainSource.includes('(auto)'),'FR-78: main.mjs offers the (auto) record-set option');
-  assert(['teams.csv','jira-search.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: two fixture buttons identify the supplied files');
+  assert(['teams.csv','jira-search.json','jira-users.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: three fixture buttons identify the supplied files');
+  assert(has('entities-input','textarea') && textOf('entities-input')==='','FR-71: the page has an entities text area, empty by default');
+  assert([...clean.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label\s*>/gi)].some(([,raw,inner])=>attrsOf(raw).for==='entities-input'||/\bid\s*=\s*["']?entities-input["'\s>]/i.test(inner)),'FR-71: the entities text area has a visible label');
+  assert(mainSource.includes('entities-input'),'FR-73: main.mjs reads the entities input');
+  assert(mainSource.includes('jira-users.entities.json'),'FR-72: main.mjs loads jira-users.entities.json with the jira-users.json fixture');
   assert(has('result'),'FR-73: page contains the result destination');
   assert(has('verdict'),'FR-74: page contains the verdict element');
   assert(has('summary'),'FR-75: page contains the summary element');

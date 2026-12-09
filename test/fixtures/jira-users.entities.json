@@ -1,0 +1,1 @@
+[{ "id": "user", "name": "User", "key": "accountId", "paths": ["#/issues/[]/fields/assignee", "#/issues/[]/fields/reporter"] }]

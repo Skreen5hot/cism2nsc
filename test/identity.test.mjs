@@ -1,4 +1,4 @@
-// Pinned module identity: FR-40, FR-41, FR-42, FR-43; leaf inputs only.
+// Pinned module identity: FR-40, FR-41, FR-42, FR-43, FR-45; leaf inputs only.
 import {assert} from './_assert.mjs';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -39,6 +39,17 @@ if(existsSync(fileURLToPath(SRC))) {
   const onlyObjects=mapped();onlyObjects.attributes=onlyObjects.attributes.slice(0,1);onlyObjects.sourceNodes=onlyObjects.sourceNodes.slice(0,1);onlyObjects.edgeOccurrences=onlyObjects.edgeOccurrences.slice(0,1);onlyObjects.nullCounts=onlyObjects.nullCounts.slice(0,1);
   assert(run(onlyObjects)?.error?.code==='NSC-GEN-E09','FR-40: no non-object component is E09');
   assert(run(onlyObjects,'objects')?.error?.code==='NSC-GEN-E07','FR-41: a supplied unusable key gives E07 before default E09');
+  // FR-45: the record entity as FR-94 leaves it may hold attributes of kind reference. A key naming one is E07;
+  // a reference may still be FR-40's provisional component.
+  const withRef=()=>{const x=mapped();
+    x.attributes.unshift({id:'att:#/o',name:'o',discoveryStatus:'observed',source:{locator:{language:'jsonpath',expression:'$.o.k',confidence:'observed'}},
+      value:{kind:'reference',cardinality:{min:0,max:1},targetEntity:'ent:o',containment:'referenced'},
+      absence:{missing:'no-observation',null:'no-value',emptyString:'no-value',emptyArray:'not-applicable'},evidence:{sampleSize:2,occurrences:2,observedValueCount:2,typeDistribution:{string:2}}});
+    x.sourceNodes.unshift('#/o');x.edgeOccurrences.unshift(2);x.nullCounts.unshift(0);return x;};
+  assert(run(withRef(),'o')?.error?.code==='NSC-GEN-E07','FR-45: a key naming an attribute of kind reference is E07, though it is 1-valued, present and never null');
+  assert(run(withRef(),'o.k')?.error?.code==='NSC-GEN-E07','FR-45: a key naming a member of a declared object names no attribute, E07');
+  assert(canon(run(withRef()).identity)===canon({strategy:'provisional',components:['att:#/o']}),'FR-40 FR-45: a reference may be the provisional component');
+  {const r=run(withRef(),'id');assert(canon(r.identity)===canon({strategy:'direct',components:['att:#/id'],collisionPolicy:'error'}) && canon(r.attributes?.[0])===canon(withRef().attributes[0]),'FR-42 FR-45: a key on another attribute leaves the reference unchanged');}
   const freeze=v=>{if(v&&typeof v==='object'){Object.values(v).forEach(freeze);Object.freeze(v);}return v;};
   assert(run(freeze(mapped()),'id').identity?.strategy==='direct','FR-42: deeply frozen Mapped is accepted');
 }

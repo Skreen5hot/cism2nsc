@@ -1,4 +1,4 @@
-// Pinned module mapping: FR-20 through FR-32, FR-35, FR-50, FR-51.
+// Pinned module mapping: FR-20 through FR-32, FR-35, FR-50, FR-51, and placing FR-94's reference attributes.
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -8,7 +8,7 @@ if(existsSync(fileURLToPath(SRC))) {
   const {BIBSS}=await import('../vendor/bibss/src/bibss.mjs');
   const {canonicalize:canon}=await import('../vendor/nsc-validator/src/jcs.mjs');
   const infer=(text,format)=>BIBSS.infer(text,{sampleSize:Number.MAX_SAFE_INTEGER,...(format?{format}:{})}).cism;
-  const run=(node,format,size,csv=null)=>{try{return mapAttributes(node,format,size,csv);}catch{assert(false,'FR-20: mapping returns a result without throwing');return {};}};
+  const run=(node,format,size,csv=null,...references)=>{try{return mapAttributes(node,format,size,csv,...references);}catch{assert(false,'FR-20: mapping returns a result without throwing');return {};}};
   const notices=m=>{const out={};for(const n of m?.notices||[]) (out[n.code]??=[]).push(...(n.items||[]));return out;};
   for(const [name,format] of [['teams','csv'],['jira-search','json']]) {
     const text=readFileSync(new URL(`./fixtures/${name}.${format}`,import.meta.url),'utf8'), c=infer(text,format);
@@ -72,6 +72,39 @@ if(existsSync(fileURLToPath(SRC))) {
   const lineNode=infer(JSON.stringify({id:1,lines:['a\nb','c\rd','e\r\nf']})).root,lr=run(lineNode,'json',1);
   assert(canon(lr.multiline)===canon([{node:'#/lines',count:3}]),'FR-32: array string items count LF, CR and CRLF once each');
   assert(canon(notices(lr)['NSC-GEN-N08'])===canon(['#/lines']),'FR-32: N08 uses the attribute array node id');
+  // FR-94 (§11 mapping row): with a fifth argument, a member whose node id is a key of `references` is not
+  // mapped; its reference attribute stands in its place. sourceNodes holds the object node id, edgeOccurrences
+  // the key edge's occurrences and nullCounts 0.
+  {
+    const users=JSON.parse(readFileSync(new URL('./fixtures/jira-users.contract.json',import.meta.url),'utf8'));
+    const c=infer(readFileSync(new URL('./fixtures/jira-users.json',import.meta.url),'utf8')),before=canon(c);
+    const node=c.root.properties.find(e=>e.name==='issues').target.itemType,fields=node.properties.find(e=>e.name==='fields').target;
+    const [,,assignee,reporter]=users.entities[0].attributes;
+    const refs=new Map([['#/issues/[]/fields/assignee',structuredClone(assignee)],['#/issues/[]/fields/reporter',structuredClone(reporter)]]),refsBefore=canon([...refs]);
+    const m=run(node,'json',3,null,refs);
+    assert(canon(m.attributes)===canon(users.entities[0].attributes),'FR-94: Annex C record attributes, each reference in place of its object\'s members');
+    assert(canon(m.sourceNodes)===canon(['#/issues/[]/key','#/issues/[]/fields/summary','#/issues/[]/fields/assignee','#/issues/[]/fields/reporter']),'FR-94: a reference\'s sourceNodes entry is its object node id');
+    const keyOccurrences=['assignee','reporter'].map(n=>fields.properties.find(e=>e.name===n).target.properties.find(e=>e.name==='accountId').occurrences);
+    assert(canon(m.edgeOccurrences)===canon([3,3,...keyOccurrences]),'FR-94: a reference\'s edgeOccurrences entry is its key edge\'s occurrences');
+    assert(canon(m.nullCounts)===canon([0,0,0,0]),'FR-94: a reference\'s nullCounts entry is 0');
+    assert(canon([m.omitted,m.multiline,notices(m)])===canon([[],[],{}]),'FR-94: the declared objects\' members are neither mapped nor listed');
+    assert(canon(c)===before && canon([...refs])===refsBefore,'FR-94: mapping modifies neither the CISM nor the references');
+    const plain=run(node,'json',3,null);
+    assert(canon(plain.attributes?.map(a=>a.name))===canon(['key','fields.summary','fields.assignee.accountId','fields.assignee.displayName','fields.reporter.accountId','fields.reporter.displayName','fields.reporter.active']),'FR-99: without references the members are flattened as before');
+    const empty=run(node,'json',3,null,new Map());
+    assert(canon(empty.attributes)===canon(plain.attributes) && canon(empty.sourceNodes)===canon(plain.sourceNodes),'FR-99: an empty references map changes nothing');
+  }
+  {
+    // The reference takes the object's position in FR-20 order; the object's members, of any §6.1 row, are not examined.
+    const c=infer(JSON.stringify([{a:1,o:{k:'x',n:null,l:[{x:1}],t:'p\nq'},z:null,y:2},{a:2,o:{k:'y',n:null,l:[],t:'r'},z:null,y:3}]));
+    const ref={id:'att:#/o',name:'o',discoveryStatus:'observed',source:{locator:{language:'jsonpath',expression:'$.o.k',confidence:'observed'}},
+      value:{kind:'reference',cardinality:{min:0,max:1},targetEntity:'ent:thing',containment:'referenced'},
+      absence:{missing:'no-observation',null:'no-value',emptyString:'no-value',emptyArray:'not-applicable'},evidence:{sampleSize:2,occurrences:2,observedValueCount:2,typeDistribution:{string:2}}};
+    const m=run(c.root,'json',2,null,new Map([['#/o',ref]]));
+    assert(canon(m.attributes?.map(a=>a.name))===canon(['a','o','y']) && canon(m.attributes?.[1])===canon(ref),'FR-20 FR-94: the reference attribute stands where its object stands');
+    assert(canon([m.sourceNodes,m.edgeOccurrences,m.nullCounts])===canon([['#/a','#/o','#/y'],[2,2,2],[0,0,0]]),'FR-94: parallel arrays carry the object node id, key edge occurrences and 0');
+    assert(canon(notices(m))===canon({'NSC-GEN-N02':['#/z']}) && canon(m.omitted)===canon(['#/z']) && canon(m.multiline)===canon([]),'FR-30 FR-94: only members outside the declared object are listed');
+  }
   for(const input of ['{}','{"x":null}','{"x":[]}','{"x":{}}','{"x":[null]}']) assert(run(infer(input).root,'json',1)?.error?.code==='NSC-GEN-E05','FR-31: records with no writable attribute give E05');
   for(const header of ['', '\ud800']) {const d=infer(header+',id\n1,2\n','csv');assert(run(d.root,'csv',1,d.csv)?.error?.code==='NSC-GEN-E06','FR-24: empty or unpaired-surrogate CSV header is E06');}
 }

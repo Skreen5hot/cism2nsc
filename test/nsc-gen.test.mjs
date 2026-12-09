@@ -1,4 +1,4 @@
-// Pinned nsc-gen: FR-1, FR-5..FR-9, FR-54, FR-55, FR-60..FR-63; T-1..T-12.
+// Pinned nsc-gen: FR-1, FR-5..FR-9, FR-54, FR-55, FR-60..FR-63, FR-99; T-1..T-12, T-15, T-16, T-19.
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -21,7 +21,7 @@ if(existsSync(fileURLToPath(SRC))) {
   const from=(input,options={},id='FR-8')=>call(G.fromSource,[input,{name:'data.json',generatedAt:AT,...options}],id);
   const pairs=r=>(r.notices||[]).map(n=>[n.code,n.items??null]);
   const ser=c=>{try{return G.serialize(c);}catch{assert(false,'FR-55: serialization of a generated contract does not throw');return null;}};
-  assert(G.build==='nsc-gen/1.0.0','FR-54: NSCGen.build is the specified generator version');
+  assert(G.build==='nsc-gen/1.1.0','FR-54 FR-99: NSCGen.build is the specified generator version');
   for(const [file,group] of [['teams.csv','T-1'],['jira-search.json','T-2']]) {
     const input=read(file),expected=JSON.parse(read(file.replace(/\.(csv|json)$/,'.contract.json'))),r=from(input,{name:file},group);
     assert(r.ok===true && canon(r.contract)===canon(expected),`${group}: fromSource matches the complete worked-example contract`);
@@ -101,6 +101,57 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(from('[{"objects":[{}]}]',{key:'objects'}).error?.code==='NSC-GEN-E07','FR-9: supplied key is checked before provisional-component refusal');
   const gathered=from('{"total":9,"rows":[{"id":1,"empty":null}],"other":[{"id":2}]}',{key:'missing'});
   assert(gathered.error?.code==='NSC-GEN-E07' && gathered.report===null && canon(pairs(gathered))===canon([['NSC-GEN-N01',['#/total','#/other']],['NSC-GEN-N02',['#/rows/[]/empty']],['NSC-GEN-N03',['#/rows/[]','#/other/[]']]]),'FR-62: an identity refusal retains notices gathered during record selection and mapping');
+  // v0.4: declared entities through the entry point.
+  const users=read('jira-users.json'),usersDecl=JSON.parse(read('jira-users.entities.json')),usersExpected=JSON.parse(read('jira-users.contract.json'));
+  {
+    const r=from(users,{name:'jira-users.json',entityName:'issue',entities:usersDecl},'T-15');
+    assert(r.ok===true && canon(r.contract)===canon(usersExpected),'T-15: fromSource with the declarations gives jira-users.contract.json');
+    assert(r.report?.computedSha256===usersExpected.provenance.contractSha256 && r.contract?.provenance?.contractSha256===V.hash(usersExpected),'FR-54: the Annex C digest is computed last with the vendored hash');
+    assert(r.contract?.provenance?.generatorVersion===G.build,'FR-54: generatorVersion equals NSCGen.build');
+    assert(canon(pairs(r))===canon([['NSC-GEN-N01',['#/startAt','#/total']]]),'FR-63: Annex C notices');
+    const direct=generate(infer(users.toString('utf8')),ctx(users,{name:'jira-users.json',entityName:'issue',entities:usersDecl}));
+    assert(canon(direct.contract)===canon(usersExpected),'FR-5: generate on the CISM with the same context gives the same contract');
+    const frozenDecl=JSON.parse(JSON.stringify(usersDecl)),c=infer(users.toString('utf8')),k=ctx(users,{name:'jira-users.json',entityName:'issue',entities:frozenDecl}),before=canon([c,k]);
+    const freezeAll=v=>{if(v&&typeof v==='object'){Object.values(v).forEach(freezeAll);Object.freeze(v);}return v;};
+    const f=generate(freezeAll(c),freezeAll(k));
+    assert(f.ok===true && canon([c,k])===before && ser(f.contract)===canon(usersExpected),'FR-1: frozen CISM and declarations are accepted unchanged');
+  }
+  // FR-99: entities absent and entities [] give the same result as each other, and the fixed v0.3.6-derived contracts.
+  for(const [file,input] of [['teams.csv',read('teams.csv')],['jira-search.json',read('jira-search.json')],['data.json','{"total":1,"rows":[{"id":1,"o":{"k":"x"},"n":null}],"other":[{"v":1}]}'],['data.json','[{"a":[{"v":1}]}]']]) {
+    const absent=from(input,{name:file}),empty=from(input,{name:file,entities:[]});
+    const strip=r=>({ok:r.ok,contract:r.contract,error:r.error?.code??null,notices:pairs(r),report:r.report&&{valid:r.report.valid,status:r.report.readiness?.status,codes:(r.report.diagnostics||[]).map(d=>d.code)}});
+    assert(canon(strip(absent))===canon(strip(empty)),`FR-99: ${file} with entities [] gives the result of entities absent`);
+    if(file!=='data.json') assert(canon(absent.contract)===canon(JSON.parse(read(file.replace(/\.(csv|json)$/,'.contract.json')))),`FR-99: ${file} without declarations gives its fixed contract`);
+    if(absent.contract) assert(absent.contract.validation?.failOnUnresolvedReference===true && absent.contract.entities?.length===1 && absent.contract.collections?.length===1 && !absent.contract.provenance?.decisions,`FR-99: ${file} has one entity, one collection, failOnUnresolvedReference true and no declaration decision`);
+  }
+  // FR-9's new step: the declared entities are checked after the record set and before the attributes.
+  const searchText=read('jira-search.json').toString('utf8'),searchDecl=JSON.parse(read('jira-search.entities.json'));
+  const nowhere=[{id:'x',key:'id',paths:['#/nowhere']}];
+  for(const [r,code,why] of [
+    [generate({...c,version:'1.6'},{...context,entities:'not an array'}),'NSC-GEN-E02','FR-9: entities are part of the context, checked before the CISM'],
+    [generate({...c,version:'1.6'},{...context,entities:nowhere}),'NSC-GEN-E01','FR-9: the CISM before the declared entities'],
+    [from(input,{recordSet:'#/missing',entities:nowhere}),'NSC-GEN-E04','FR-9: the record set before the declared entities'],
+    [from('[1,2]',{entities:nowhere}),'NSC-GEN-E03','FR-9: E03 before the declared entities'],
+    [from(searchText,{entities:[...searchDecl,...nowhere]}),'NSC-GEN-E10','FR-9: E10 before E12'],
+    [from(searchText,{entities:[{...searchDecl[0],key:'missing'}]}),'NSC-GEN-E12','FR-9: E12 before E11'],
+    [from(JSON.stringify([{a:{id:'x',m:1},b:{id:1,m:[1]}}]),{entities:[{id:'t',key:'id',paths:['#/a','#/b']}]}),'NSC-GEN-E11','FR-9: E11 before E13'],
+    [from(JSON.stringify([{a:{id:'x',m:1},b:{id:'y',m:[1]}}]),{entities:[{id:'t',key:'id',paths:['#/a','#/b']}],key:'missing'}),'NSC-GEN-E13','FR-9: E13 before the identity'],
+    [from('[{"u":{"id":null}},{"u":null}]',{entities:[{id:'u',key:'id',paths:['#/u']}]}),'NSC-GEN-E12','FR-9: the declared entities before the attributes (E05)'],
+    [from('a,\n1,2\n',{name:'data.csv',entities:[{id:'a',key:'a',paths:['#/a']}]}),'NSC-GEN-E10','FR-9: the declared entities before the attributes (E06)'],
+    [from(users,{entities:usersDecl,key:'fields.assignee'}),'NSC-GEN-E07','FR-45: a key naming a reference attribute'],
+  ]) assert(r.ok===false && r.error?.code===code && r.contract===null && r.report===null,why);
+  {
+    const r=from(searchText,{name:'jira-search.json',entities:searchDecl});
+    assert(r.error?.code==='NSC-GEN-E12' && canon(pairs(r))===canon([['NSC-GEN-N01',['#/startAt','#/total']]]),'FR-62: E12 carries the record-set step\'s notices only');
+    const n03=from('{"total":1,"rows":[{"id":1,"o":{"k":null}}],"other":[{"v":1}]}',{entities:[{id:'o',key:'k',paths:['#/rows/[]/o']}]});
+    assert(n03.error?.code==='NSC-GEN-E11' && canon(pairs(n03))===canon([['NSC-GEN-N01',['#/total','#/other']],['NSC-GEN-N03',['#/rows/[]','#/other/[]']]]),'FR-62: E11 carries N01 and N03 from the record-set step and nothing from mapping');
+  }
+  {
+    // FR-63 with declared entities: one notice per code, items in CISM depth-first order across the record and declared entities.
+    const r=from(JSON.stringify([{a:null,o:{k:'x',n:null,l:[{v:1}]},z:null,y:[{v:2}]},{a:null,o:{k:'y',n:null,l:[]},z:null,y:[]}]),{entities:[{id:'o',key:'k',paths:['#/o']}]});
+    assert(r.ok===true && canon(pairs(r))===canon([['NSC-GEN-N02',['#/a','#/o/n','#/z']],['NSC-GEN-N05',['#/o/l','#/y']]]),'FR-63: record and declared notices merge by code with items in CISM order');
+    assert(canon(r.contract?.extensions?.['nsc-gen:generation']?.omitted)===canon(['#/a','#/o/n','#/z']),'FR-52: omitted merges record and declared omissions in CISM order');
+  }
   const cyclic={};cyclic.self=cyclic;
   const hostile=new Proxy({},{get(){throw Error('trap');},ownKeys(){throw Error('trap');},getOwnPropertyDescriptor(){throw Error('trap');},getPrototypeOf(){throw Error('trap');}});
   for(const value of [null,undefined,[],1,'',true,Symbol('value'),1n,()=>1,new Date(0),new Map(),cyclic,hostile]) {

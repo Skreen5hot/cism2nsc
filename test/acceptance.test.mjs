@@ -1,5 +1,5 @@
-// Pinned acceptance test for NSC-GEN v0.3.3: T-1 to T-12 through NSCGen only.
-// Authoritative specification: 66f13639d74a6f20fd4815f440b3985abe106a68.
+// Pinned acceptance test for NSC-GEN v0.4: T-1 to T-12 and T-15 to T-20 through NSCGen only.
+// Authoritative specification: docs/NSC-GEN-V0.4-SPEC.md at 833537a794abe9f026abe5ebd0287c1652a0be0a.
 import { assert } from './_assert.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -78,8 +78,8 @@ if (existsSync(fileURLToPath(SRC))) {
   const jira = fixture('jira-search.json');
 
   // T-1/T-2: annexes are the fixed independent oracles, never regenerated.
-  const annex = (g, input, name, expectedNotices, reqs) => {
-    const r = from(g, input, { name }, name);
+  const annex = (g, input, name, expectedNotices, reqs, opts = {}) => {
+    const r = from(g, input, { name, ...opts }, name);
     ready(g, r, name);
     eq(g, reqs, contract(r), JSON.parse(fixture(name.replace(/\.(csv|json)$/, '.contract.json'))), `${name}: entire fixed contract`);
     eq(g, 'FR-63 FR-30 FR-32 FR-52', notices(r), expectedNotices, `${name}: exact ordered notices`);
@@ -93,7 +93,8 @@ if (existsSync(fileURLToPath(SRC))) {
   };
   const t1 = annex(1, teams, 'teams.csv', [notice('08', ['#/App Codes'])],
     'FR-10 FR-20 FR-21 FR-22 FR-23 FR-24 FR-25 FR-27 FR-28 FR-29 FR-30 FR-32 FR-33 FR-34');
-  check(1, 'FR-54', NSCGen.build === 'nsc-gen/1.0.0', 'build identifier');
+  check(1, 'FR-54 FR-99', NSCGen.build === 'nsc-gen/1.1.0', 'build identifier');
+  eq(1, 'FR-54 FR-99', contract(t1)?.provenance?.generatorVersion, 'nsc-gen/1.1.0', 'generatorVersion is the build');
   check(1, 'FR-20', attrs(t1).length === 4, 'four attributes');
   loc(1, 'FR-10 FR-25', t1, 'rows', '*', 'CSV collection');
   eq(1, 'FR-34 FR-52', [artifact(t1)?.dialect, ext(t1)?.delimiterSource], [{ delimiter: ',', quoteChar: '"', headerRows: 1 }, 'detected'], 'CSV dialect');
@@ -396,9 +397,11 @@ if (existsSync(fileURLToPath(SRC))) {
     ['csv-empty-header','E06',()=>`a,\n${n()},${n()}\n`], ['objects-only','E09',()=>json([{first:[{id:n()}]}])],
     ['union-only','E09',()=>json([{first:{v:n()}},{first:n()}])], ['csv-all-duplicate','E05',()=>`a,a\n${n()},${n()}\n`],
   ];
-  for(let i=0;i<500;i++) {
-    const [name,expected,make]=classes[i%classes.length]; const s=make();
-    const label=`${name} case ${i+1}`; const r=from(11,s,{},label);
+  // The inputs are drawn first, in the same order, so T-19 can reuse the first 100 of them.
+  const t11=[];
+  for(let i=0;i<500;i++) { const [name,expected,make]=classes[i%classes.length]; t11.push({name,expected,s:make(),label:`${name} case ${i+1}`}); }
+  for(const {expected,s,label} of t11) {
+    const r=from(11,s,{},label);
     if(expected==='ready') ready(11,r,label);
     else refused(11,'FR-60 FR-61',r,expected,label);
     check(11,'FR-61',r?.error?.code!=='NSC-GEN-E99',label+': never E99');
@@ -423,5 +426,376 @@ if (existsSync(fileURLToPath(SRC))) {
   for(const a of attrs(tc)) {
     const expr=a.source?.locator?.expression; const column=headers.indexOf(expr);
     check(12,'FR-24 FR-50',a.source?.locator?.language==='column' && column>=0 && headers.lastIndexOf(expr)===column && rows.filter(r=>column<r.length).length===a.evidence?.occurrences,`${a.name}: CSV header and occurrence count (empty cell present)`);
+  }
+
+  // ---- v0.4: declared entities (§6.2). Helpers shared by T-12 (extended) and T-15 to T-20. ----
+  const usersBytes = fixture('jira-users.json');
+  const collisionBytes = fixture('jira-users-collision.json');
+  const usersDecl = JSON.parse(decoder.decode(fixture('jira-users.entities.json')));
+  const searchDecl = JSON.parse(decoder.decode(fixture('jira-search.entities.json')));
+  const usersContract = JSON.parse(decoder.decode(fixture('jira-users.contract.json')));
+  const ISSUES = '#/issues/[]', FIELDS = ISSUES + '/fields', ASSIGNEE = FIELDS + '/assignee', REPORTER = FIELDS + '/reporter';
+  const entityOf = (r, id) => contract(r)?.entities?.find(e => e.id === id);
+  const attrOf = (r, entityId, name) => entityOf(r, entityId)?.attributes?.find(a => a.name === name);
+  const decl = (paths, key = 'id', id = 'thing') => [{ id, key, paths }];
+  const KEY_ABSENCE = { missing: 'error', null: 'error', emptyString: 'error', emptyArray: 'not-applicable' };
+  const RECORD_ABSENCE = { missing: 'no-observation', null: 'no-value', emptyString: 'no-value', emptyArray: 'not-applicable' };
+  const declaredAbsence = max => ({ missing: 'no-observation', null: 'no-observation', emptyString: 'no-value', emptyArray: max === '*' ? 'no-value' : 'not-applicable' });
+  const allIds = r => { const c = contract(r); return c ? [...c.source.artifacts.map(a => a.id), ...c.collections.map(k => k.id),
+    ...c.entities.flatMap(e => [e.id, ...e.attributes.map(a => a.id)])] : []; };
+  // T-12 for any contract (§12.2, paragraph after the table): the record entity as before; each declared
+  // entity in four steps; each reference against the key its target collection selects in the same record.
+  const audit = (g, r, data, label) => {
+    const c = contract(r);
+    if (!c) { check(g, 'FR-24 FR-50', false, `${label}: a contract to audit`); return; }
+    try {
+      const [recordCollection] = c.collections, [recordEntity] = c.entities;
+      check(g, 'FR-98', recordCollection.entity === recordEntity.id, `${label}: the record collection and entity come first`);
+      const records = evaluate(recordCollection.locator.expression, data).filter(x => x !== null);
+      for (const a of recordEntity.attributes) {
+        const expr = a.source.locator.expression;
+        check(g, 'FR-24 FR-50', a.evidence.sampleSize === records.length && records.filter(x => isPresent(expr, x)).length === a.evidence.occurrences,
+          `${label}: record attribute ${a.name} present in the stated number of records`);
+      }
+      for (const e of c.entities.slice(1)) {
+        const collections = c.collections.filter(k => k.entity === e.id);
+        check(g, 'FR-95', collections.length > 0 && collections.every(k => k.locator.language === 'jsonpath'), `${label}: ${e.id} has jsonpath collections`);
+        // 1. Concatenate the matches of all the entity's collections; an object selected twice counts twice.
+        const matches = collections.flatMap(k => evaluate(k.locator.expression, data));
+        // 2. No declared collection selects a null.
+        check(g, 'FR-92', matches.every(m => m !== null && typeof m === 'object' && !Array.isArray(m)), `${label}: ${e.id} collections select objects, never null`);
+        for (const a of e.attributes) {
+          const expr = a.source.locator.expression;
+          // 3. sampleSize is the number of combined matches. 4. occurrences counts the combined matches holding the member.
+          check(g, 'FR-96 FR-50', a.evidence.sampleSize === matches.length, `${label}: ${a.id} sampleSize is the ${matches.length} combined matches`);
+          check(g, 'FR-96 FR-24 FR-50', matches.filter(m => isPresent(expr, m)).length === a.evidence.occurrences, `${label}: ${a.id} present in the stated number of combined matches`);
+        }
+      }
+      const prefix = recordCollection.locator.expression;
+      for (const a of recordEntity.attributes.filter(x => x.value?.kind === 'reference')) {
+        const target = c.entities.find(e => e.id === a.value.targetEntity);
+        const at = c.collections.find(k => k.id === 'col:' + a.id.slice(4));
+        const keyAttr = target?.attributes?.find(x => x.id === target.identity?.components?.[0]);
+        let ok = !!(target && at && keyAttr) && at.entity === target.id && at.locator.expression.startsWith(prefix);
+        const below = ok ? '$' + at.locator.expression.slice(prefix.length) : '$';
+        for (const rec of records) {
+          if (!ok) break;
+          const want = evaluate(below, rec).flatMap(o => evaluate(keyAttr.source.locator.expression, o));
+          ok = same(evaluate(a.source.locator.expression, rec), want);
+        }
+        check(g, 'FR-94 FR-95', ok, `${label}: reference ${a.name} selects, in each record, the key its target collection selects there`);
+      }
+    } catch { check(g, 'FR-24 FR-50', false, `${label}: locators must evaluate`); }
+  };
+
+  // T-12 (v0.4): the declared-entity audit on Annex C.
+  const usersData = JSON.parse(decoder.decode(usersBytes));
+  const uc = from(12, usersBytes, { name: 'jira-users.json', entityName: 'issue', entities: usersDecl }, 'Annex C audit');
+  ready(12, uc, 'Annex C locator audit');
+  audit(12, uc, usersData, 'jira-users.json');
+  check(12, 'FR-96', entityOf(uc, 'ent:user')?.attributes?.length === 3 && entityOf(uc, 'ent:user').attributes.every(a => a.evidence?.sampleSize === 6),
+    'Annex C: every User attribute has sampleSize 6, the combined matches');
+  try {
+    eq(12, 'FR-95', [ASSIGNEE, REPORTER].map(p => evaluate(contract(uc)?.collections?.find(k => k.id === 'col:' + p)?.locator?.expression, usersData).length), [3, 3],
+      'Annex C: each User collection selects its 3 objects');
+  } catch { check(12, 'FR-95', false, 'Annex C: User collections must evaluate'); }
+
+  // T-15: Annex C gives exactly jira-users.contract.json; the collision fixture its own contract.
+  const T15 = 'FR-44 FR-46 FR-94 FR-95 FR-96 FR-97 FR-98';
+  const t15 = annex(15, usersBytes, 'jira-users.json', [notice('01', ['#/startAt', '#/total'])], T15, { entityName: 'issue', entities: usersDecl });
+  eq(15, 'FR-60 FR-44', t15?.report?.diagnostics?.map(d => [d.code, d.path]), [['NSC-A05', '/entities/0/identity']], 'the sole advisory is on the issue identity; the User identity draws none');
+  const viaGenerate = invoke(15, 'generate', [infer(decoder.decode(usersBytes)), { ...context(usersBytes, 'jira-users.json'), entityName: 'issue', entities: usersDecl }], 'Annex C generate');
+  eq(15, 'FR-5', contract(viaGenerate), usersContract, 'generate on the CISM gives the same contract');
+  eq(15, 'FR-95 FR-98', contract(t15)?.entities?.map(e => [e.id, e.name, e.discoveryStatus]), [['ent:#/issues/[]', 'issue', 'observed'], ['ent:user', 'User', 'observed']], 'two entities, the record entity first');
+  eq(15, 'FR-95 FR-98', contract(t15)?.collections?.map(k => [k.id, k.entity, k.artifact, k.discoveryStatus, k.locator]),
+    [[ISSUES, 'ent:#/issues/[]', '$.issues[*]'], [ASSIGNEE, 'ent:user', '$.issues[*].fields.assignee'], [REPORTER, 'ent:user', '$.issues[*].fields.reporter']]
+      .map(([id, entity, expression]) => ['col:' + id, entity, 'art:source', 'observed', { language: 'jsonpath', expression, confidence: 'observed' }]), 'three collections, in order');
+  eq(15, 'FR-94', attrs(t15).map(a => a.name), ['key', 'fields.summary', 'fields.assignee', 'fields.reporter'], 'one reference in place of each declared object\'s flattened members');
+  eq(15, 'FR-94', attrs(t15).filter(a => a.value?.kind === 'reference').map(a => ({ id: a.id, name: a.name, discoveryStatus: a.discoveryStatus, source: a.source, value: a.value, absence: a.absence, evidence: a.evidence })),
+    ['assignee', 'reporter'].map(m => ({ id: `att:${FIELDS}/${m}`, name: `fields.${m}`, discoveryStatus: 'observed',
+      source: { locator: { language: 'jsonpath', expression: `$.fields.${m}.accountId`, confidence: 'observed' } },
+      value: { kind: 'reference', cardinality: { min: 0, max: 1 }, targetEntity: 'ent:user', containment: 'referenced' },
+      absence: RECORD_ABSENCE, evidence: { sampleSize: 3, occurrences: 3, observedValueCount: 3, typeDistribution: { string: 3 } } })),
+    'two references to ent:user located at accountId, with the key\'s counts');
+  const user15 = entityOf(t15, 'ent:user');
+  eq(15, 'FR-44', user15?.identity, { strategy: 'direct', components: ['att:user/accountId'], collisionPolicy: 'error' }, 'User identity direct on att:user/accountId, collisionPolicy error');
+  eq(15, 'FR-97', user15 && [user15.attributes[0].id, user15.attributes[0].value?.cardinality, user15.attributes[0].absence], ['att:user/accountId', { min: 1, max: 1 }, KEY_ABSENCE], 'User key 1..1 with absence error');
+  eq(15, 'FR-96 FR-97', user15?.attributes?.slice(1).map(a => [a.id, a.value?.cardinality, a.absence]),
+    [['att:user/displayName', { min: 0, max: 1 }, declaredAbsence(1)], ['att:user/active', { min: 0, max: 1 }, declaredAbsence(1)]], 'other User attributes optional, null: no-observation');
+  eq(15, 'FR-96', user15?.attributes?.map(a => [a.evidence?.sampleSize, a.evidence?.occurrences]), [[6, 6], [6, 5], [6, 1]], 'User evidence sums the two paths');
+  const v15 = contract(t15)?.validation;
+  check(15, 'FR-98', v15?.failOnUnresolvedReference === false && !Object.hasOwn(v15, 'failOnIdentityCollision'), 'failOnUnresolvedReference false and no failOnIdentityCollision');
+  check(15, 'FR-98', contract(t15)?.entities?.length === 2 && contract(t15).entities.every(e => !Object.hasOwn(e, 'constraints')), 'no entity constraints, so no reference-integrity constraint');
+  const undeclared = from(15, usersBytes, { name: 'jira-users.json', entityName: 'issue' }, 'Annex C input without declaration');
+  ready(15, undeclared, 'Annex C input without declaration');
+  const flattened = attrs(undeclared).map(a => a.id).filter(id => id.startsWith(`att:${ASSIGNEE}/`) || id.startsWith(`att:${REPORTER}/`));
+  check(15, 'FR-46', flattened.length === 5, 'the same input gives five flattened User members with no declaration');
+  eq(15, 'FR-46', contract(t15)?.provenance?.decisions, [{ target: '/entities/1', outcome: 'overridden', proposed: flattened, by: 'caller', at: AT }], 'one decision at /entities/1 proposing exactly those five ids');
+  eq(15, 'FR-98', contract(undeclared)?.validation?.failOnUnresolvedReference, true, 'without a declaration failOnUnresolvedReference stays true');
+  const keyed15 = from(15, usersBytes, { name: 'jira-users.json', entityName: 'issue', entities: usersDecl, key: 'key', decidedBy: 'architect' }, 'Annex C with a key');
+  ready(15, keyed15, 'Annex C with a key');
+  eq(15, 'FR-43 FR-46', contract(keyed15)?.provenance?.decisions, [
+    { target: '/entities/0/identity', outcome: 'overridden', proposed: { strategy: 'provisional', components: [`att:${ISSUES}/key`] }, by: 'architect', at: AT },
+    { target: '/entities/1', outcome: 'overridden', proposed: flattened, by: 'architect', at: AT }], 'the declaration\'s decision follows the key\'s, both by decidedBy');
+  const t15c = annex(15, collisionBytes, 'jira-users-collision.json', [notice('01', ['#/startAt', '#/total'])], T15, { entityName: 'issue', entities: usersDecl });
+  if (contract(t15) && contract(t15c)) {
+    const strip = c => { const x = structuredClone(c); x.contractId = x.source.artifacts[0].name = x.source.artifacts[0].sha256 = x.provenance.contractSha256 = null; return x; };
+    eq(15, 'FR-96', strip(contract(t15c)), strip(contract(t15)), 'the collision fixture differs only in name, digest, contractId and contractSha256');
+  }
+
+  // T-16: configuration errors, each once, and FR-9's order.
+  const no16 = (r, code, label, fr) => refused(16, fr, r, code, label);
+  const ok16 = { id: 'user', key: 'accountId', paths: [ASSIGNEE] };
+  class Declaration { constructor() { Object.assign(this, ok16); } }
+  ready(16, from(16, usersBytes, { entities: [{ ...ok16, id: 'a-b_C9' }] }), 'control: an id with letters, digits, - and _');
+  for (const [entities, label] of [
+    [{}, 'entities an object'], ['user', 'entities a string'], [null, 'entities null'],
+    [[null], 'an element null'], [['user'], 'an element a string'], [[[ASSIGNEE]], 'an element an array'], [[new Declaration()], 'an element a class instance'],
+    [[{ ...ok16, extra: 1 }], 'an extra member'],
+    [[{ key: 'accountId', paths: [ASSIGNEE] }], 'no id'], [[{ id: 'user', paths: [ASSIGNEE] }], 'no key'], [[{ id: 'user', key: 'accountId' }], 'no paths'],
+    ...['', '1user', '_user', 'us er', 'a.b', 'ü', 'user:1'].map(id => [[{ ...ok16, id }], `a bad id ${json(id)}`]),
+    [[{ ...ok16, id: 7 }], 'an id not a string'],
+    [[ok16, { id: 'user', key: 'accountId', paths: [REPORTER] }], 'a repeated id'],
+    [[{ ...ok16, key: '' }], 'an empty key'], [[{ ...ok16, key: 1 }], 'a key not a string'],
+    [[{ ...ok16, name: '' }], 'an empty name'], [[{ ...ok16, name: 1 }], 'a name not a string'],
+    [[{ ...ok16, paths: [] }], 'paths empty'], [[{ ...ok16, paths: [ASSIGNEE, ASSIGNEE] }], 'paths with a repeat'],
+    [[{ ...ok16, paths: [1] }], 'a path not a string'], [[{ ...ok16, paths: [''] }], 'an empty path'], [[{ ...ok16, paths: ASSIGNEE }], 'paths a string'],
+  ]) no16(from(16, usersBytes, { entities }, label), 'E02', label, 'FR-2 FR-90');
+  const doc16 = json({ total: 2, meta: { id: 'm' }, issues: [
+    { key: 'A-1', fields: { n: 1, assignee: { accountId: 'u1' }, components: [{ id: 'c1' }], empty: {}, 'bad\nname': { accountId: 'u3' }, 'a%b': { accountId: 'u4' } } },
+    { key: 'A-2', fields: { n: 2, assignee: { accountId: 'u2' }, components: [], empty: {}, 'bad\nname': { accountId: 'u3' }, 'a%b': { accountId: 'u5' } } }] });
+  const control16 = from(16, doc16, { entities: [{ id: 'user', key: 'accountId', paths: [ASSIGNEE, FIELDS + '/a%25b'] }] });
+  ready(16, control16, 'control: two usable paths, one written with %25 (FR-57)');
+  audit(16, control16, JSON.parse(doc16), 'control with %25');
+  for (const [entities, label] of [
+    [decl(['#/nowhere']), 'a path that names no node'],
+    [decl([ISSUES + '/key']), 'a primitive'],
+    [decl([FIELDS + '/components']), 'an array'],
+    [decl([FIELDS + '/components/[]']), 'a list\'s item object'],
+    [decl([ISSUES]), 'the record node'],
+    [decl(['#']), 'the root, above the record node'],
+    [decl(['#/meta']), 'an object outside the record set'],
+    [decl([FIELDS + '/empty']), 'an empty object'],
+    [decl([FIELDS + '/bad\nname'], 'accountId'), 'a path whose name cannot be written as a property step'],
+    [decl([FIELDS + '/a%b'], 'accountId'), 'a raw id holding %, which names no node'],
+    [[{ id: 'f', key: 'n', paths: [FIELDS] }, { id: 'user', key: 'accountId', paths: [ASSIGNEE] }], 'a path below another declared path'],
+    [[{ id: 'user', key: 'accountId', paths: [ASSIGNEE] }, { id: 'f', key: 'n', paths: [FIELDS] }], 'a path above another declared path'],
+    [decl([FIELDS, ASSIGNEE], 'accountId'), 'nested paths in one declaration'],
+    [[{ id: 'a', key: 'accountId', paths: [ASSIGNEE] }, { id: 'b', key: 'accountId', paths: [ASSIGNEE] }], 'one path in two declarations'],
+  ]) no16(from(16, doc16, { entities }, label), 'E10', label, 'FR-91');
+  for (const paths of [['#'], ['#/a']]) no16(from(16, 'a,b\n1,2\n', { name: 'data.csv', entities: decl(paths, 'a') }), 'E10', 'any declaration with a CSV CISM: ' + paths[0], 'FR-91');
+  const e12 = from(16, jira, { name: 'jira-search.json', entities: searchDecl }, 'jira-search.entities.json');
+  no16(e12, 'E12', 'jira-search.json with the User declared at fields.assignee', 'FR-92');
+  eq(16, 'FR-62', notices(e12), [notice('01', ['#/startAt', '#/total'])], 'E12 carries the record-set notices only');
+  const many = json(Array.from({ length: 2001 }, (_, i) => ({ n: i, o: { id: i } })));
+  no16(from(16, many, { sample: true, entities: decl(['#/o']) }), 'E12', 'a declaration with sample: true on a sampled JSON array', 'FR-92');
+  ready(16, from(16, many, { entities: decl(['#/o']) }), 'control: the same array unsampled');
+  const higherNull = [{ f: { o: { id: 1 } } }, { f: null }, { f: { o: { id: 2 } } }];
+  const hn = from(16, json(higherNull), { entities: decl(['#/f/o']) });
+  ready(16, hn, 'a null higher up is no null match'); audit(16, hn, higherNull, 'null higher up');
+  const keys16 = json([
+    { a: { id: 'u1', o: { x: 1 }, arr: [1], nul: null, opt: 1, sometimes: 1, 'bad\nkey': 'k1', '\uD800': 's1', mixed: 'x' }, b: { id: 'v1', mixed: 1 } },
+    { a: { id: 'u2', o: { x: 2 }, arr: [2], nul: null, sometimes: null, 'bad\nkey': 'k2', '\uD800': 's2', mixed: 'y' }, b: { id: 'v2', mixed: 2 } }]);
+  ready(16, from(16, keys16, { entities: decl(['#/a', '#/b']) }), 'control: key id at both paths');
+  for (const [key, paths, label] of [
+    ['missing', ['#/a'], 'a key that is not a member'], ['o', ['#/a'], 'a key that is an object'], ['arr', ['#/a'], 'a key that is an array'],
+    ['nul', ['#/a'], 'a key always null'], ['opt', ['#/a'], 'a key missing from one object'], ['sometimes', ['#/a'], 'a key null in one object'],
+    ['mixed', ['#/a', '#/b'], 'a key that is a string at one path and an integer at the other'],
+    ['bad\nkey', ['#/a'], 'a primitive key whose name holds a control character'],
+    ['\uD800', ['#/a'], 'a primitive key whose name holds an unpaired surrogate'],
+  ]) no16(from(16, keys16, { entities: decl(paths, key) }, label), 'E11', label, 'FR-93');
+  for (const key of ['fields.assignee.accountId', 'fields.assignee'])
+    no16(from(16, usersBytes, { entityName: 'issue', entities: usersDecl, key }, key), 'E07', `key ${key} with assignee declared`, 'FR-45');
+  ready(16, from(16, usersBytes, { entities: usersDecl, key: 'fields.summary' }), 'control: a key on a record attribute');
+  // FR-9: inputs failing two checks report the earlier.
+  no16(invoke(16, 'generate', [{ ...infer(plain), version: '1.6' }, { ...context(plain), entities: {} }], 'E02 before E01'), 'E02', 'E02 before E01', 'FR-9');
+  no16(invoke(16, 'generate', [{ ...infer(plain), version: '1.6' }, { ...context(plain), entities: decl(['#/nowhere']) }], 'E01 before E10'), 'E01', 'E01 before E10', 'FR-9');
+  no16(from(16, plain, { recordSet: '#/absent', entities: decl(['#/nowhere']) }), 'E04', 'E04 before E10', 'FR-9');
+  no16(from(16, '[1,2]', { entities: decl(['#/nowhere']) }), 'E03', 'E03 before E10', 'FR-9');
+  no16(from(16, jira, { entities: [...searchDecl, { id: 'zz', key: 'id', paths: ['#/nowhere'] }] }), 'E10', 'E10 before E12, the E12 declaration listed first', 'FR-9');
+  no16(from(16, jira, { entities: [{ id: 'user', key: 'missing', paths: [ASSIGNEE] }] }), 'E12', 'E12 before E11', 'FR-9');
+  const conflict16 = bId => json([{ a: { id: 'x', m: 1 }, b: { id: bId, m: [1] } }, { a: { id: 'y', m: 2 }, b: { id: bId, m: [2] } }]);
+  no16(from(16, conflict16(1), { entities: decl(['#/a', '#/b']) }), 'E11', 'E11 before E13', 'FR-9');
+  no16(from(16, conflict16('z'), { entities: decl(['#/a', '#/b']) }), 'E13', 'control: the same shapes with one key type', 'FR-96');
+  no16(from(16, conflict16('z'), { entities: decl(['#/a', '#/b']), key: 'missing' }), 'E13', 'E13 before E07', 'FR-9');
+  no16(from(16, '[{"u":{"id":null}},{"u":null}]'), 'E05', 'control: with no declaration the record has no value', 'FR-31');
+  no16(from(16, '[{"u":{"id":null}},{"u":null}]', { entities: decl(['#/u']) }), 'E12', 'E12 before E05', 'FR-9');
+  no16(from(16, '[{"u":{"id":null}}]', { entities: decl(['#/u']) }), 'E11', 'E11 before E05', 'FR-9');
+  no16(from(16, 'a,\n1,2\n', { name: 'data.csv', entities: decl(['#/a'], 'a') }), 'E10', 'E10 before E06', 'FR-9');
+  const e13 = from(16, json({ total: 1, items: [{ n: null, a: { id: 'x', m: 1 }, b: { id: 'y', m: [1] } }] }), { entities: decl(['#/items/[]/a', '#/items/[]/b']) });
+  no16(e13, 'E13', 'a shape conflict under an envelope', 'FR-96');
+  eq(16, 'FR-62', notices(e13), [notice('01', ['#/total'])], 'E13 carries the record-set notices, not the mapping notices');
+
+  // T-17: shape reconciliation for one entity at two paths.
+  const shapes = [
+    { a: { id: 'u1', only: 'x', num: 1, mix: 1, p: { q: 1 }, tags: ['t'], list: [{ x: 1 }], gone: null, nul: null },
+      b: { id: 'u2', num: 1.5, mix: 's', p: { q: 2 }, tags: ['r', 's'], list: [{ x: 2 }], gone: null, nul: 'v' } },
+    { a: { id: 'u2', only: 'y', num: 2, mix: 2, p: { q: 3 }, tags: [], list: [], nul: null },
+      b: { id: 'u3', num: 2.5, mix: 't', p: { q: 4 }, tags: ['q'], list: [{ x: 3 }], nul: 'w' } },
+  ];
+  const t17 = from(17, json(shapes), { entities: decl(['#/a', '#/b']) }, 'two paths');
+  ready(17, t17, 'two paths reconciled'); audit(17, t17, shapes, 'shape reconciliation');
+  const ev17 = (occurrences, observedValueCount, typeDistribution) => ({ sampleSize: 4, occurrences, observedValueCount, ...(typeDistribution ? { typeDistribution } : {}) });
+  const expect17 = [
+    ['id', 'string', 1, '$.id', ev17(4, 4, { string: 4 })],
+    ['only', 'string', 1, '$.only', ev17(2, 2, { string: 2 })],
+    ['num', 'decimal', 1, '$.num', ev17(4, 4, { integer: 2, number: 2 })],
+    ['mix', 'string', 1, '$.mix', ev17(4, 4, { integer: 2, string: 2 })],
+    ['p.q', 'integer', 1, '$.p.q', ev17(4, 4, { integer: 4 })],
+    ['tags', 'string', '*', '$.tags[*]', ev17(4, 4, { string: 4 })],
+    ['list', 'object', '*', '$.list[*]', ev17(4, 3)],
+    // nul has no value at #/a and is last at both paths, so either reading of "placed where it first appears" puts it here.
+    ['nul', 'string', 1, '$.nul', ev17(4, 4, { null: 2, string: 2 })],
+  ];
+  eq(17, 'FR-96', entityOf(t17, 'ent:thing')?.attributes?.map(a => a.id), expect17.map(([n]) => 'att:thing/' + n.replace('.', '/')), 'one attribute per member path, path by path in CISM order, each where it first appears');
+  for (const [name, kind, max, expression, evidence] of expect17) {
+    const a = attrOf(t17, 'ent:thing', name);
+    eq(17, 'FR-96', a && { name: a.name, discoveryStatus: a.discoveryStatus, source: a.source, value: a.value },
+      { name, discoveryStatus: 'observed', source: { locator: { language: 'jsonpath', expression, confidence: 'observed' } }, value: { kind, cardinality: { min: name === 'id' ? 1 : 0, max } } },
+      `${name}: relative name and locator, reconciled kind and max`);
+    eq(17, 'FR-97', a?.absence, name === 'id' ? KEY_ABSENCE : declaredAbsence(max), `${name}: absence`);
+    eq(17, 'FR-96 FR-50 FR-51', a?.evidence, evidence, `${name}: evidence summed over both paths`);
+  }
+  eq(17, 'FR-30 FR-63', notices(t17), [notice('02', ['#/a/gone', '#/b/gone']), notice('04', ['#/a/num', '#/a/mix', '#/b/num', '#/b/mix']), notice('05', ['#/a/list', '#/b/list'])],
+    'N02 lists only the member null at both paths; N04 both nodes of each mixed attribute; N05 both lists');
+  omissions(17, t17, ['#/a/gone', '#/b/gone'], 'the member null at one path only is not omitted');
+  check(17, 'FR-50', !codes(t17?.report)?.includes('NSC-R20') && !codes(verify(t17))?.includes('NSC-R20'), 'NSC-R20 never fires');
+  eq(17, 'FR-40 FR-45', entity(t17)?.identity, { strategy: 'provisional', components: ['att:#/a'] }, 'a reference may be the provisional component');
+  for (const [rows, label] of [
+    [[{ a: { id: 'x', m: { v: 1 } }, b: { id: 'y', m: 1 } }, { a: { id: 'z', m: 2 }, b: { id: 'w', m: 2 } }], 'kind object (a union) at one path against a primitive'],
+    [[{ a: { id: 'x', m: [{ v: 1 }] }, b: { id: 'y', m: [1] } }], 'a list of objects at one path against a list of integers'],
+    [[{ a: { id: 'x', m: 'one' }, b: { id: 'y', m: ['one'] } }], 'max 1 at one path against max * at the other'],
+    [[{ a: { id: 'x', avatar: 'pic' }, b: { id: 'y', avatar: { url: 'u' } } }], '/avatar a string at one path and an object with /avatar/url at the other'],
+  ]) refused(17, 'FR-96', from(17, json(rows), { entities: decl(['#/a', '#/b']) }, label), 'E13', label);
+
+  // T-18: determinism; ids independent of the position of a declaration or a path.
+  const projData = JSON.parse(decoder.decode(usersBytes));
+  projData.issues.forEach((issue, i) => { issue.fields.project = { id: 'P' + (i % 2), name: 'Project' }; });
+  const projText = json(projData), PROJECT = FIELDS + '/project';
+  const user18 = usersDecl[0], second18 = id => ({ id, key: 'id', paths: [PROJECT] });
+  const run18 = (entities, label) => from(18, projText, { name: 'jira-project.json', entityName: 'issue', entities }, label);
+  const bytes18 = r => contract(r) ? NSCGen.serialize(contract(r)) : null;
+  const base18 = run18([user18, second18('a')], 'User then a');
+  ready(18, base18, 'two declarations'); audit(18, base18, projData, 'two declarations');
+  check(18, 'FR-1 FR-55', bytes18(base18) !== null && bytes18(base18) === bytes18(run18([user18, second18('a')], 'repeat')), 'two runs give identical bytes');
+  for (const [entities, label] of [
+    [[{ ...user18, paths: [REPORTER, ASSIGNEE] }, second18('a')], 'the User\'s paths in the other order'],
+    [[second18('a'), user18], 'the second declaration placed first'],
+    [[second18('a'), { ...user18, paths: [REPORTER, ASSIGNEE] }], 'both orders changed'],
+  ]) check(18, 'FR-98', bytes18(base18) !== null && bytes18(run18(entities, label)) === bytes18(base18), `${label}: identical bytes`);
+  eq(18, 'FR-98', contract(from(18, usersBytes, { name: 'jira-users.json', entityName: 'issue', entities: [{ ...user18, paths: [REPORTER, ASSIGNEE] }] }, 'Annex C, paths swapped')),
+    usersContract, 'Annex C with its paths swapped gives the same contract');
+  eq(18, 'FR-98', contract(base18)?.collections?.map(k => k.id), ['col:' + ISSUES, 'col:' + PROJECT, 'col:' + ASSIGNEE, 'col:' + REPORTER], 'collections in entity order, each entity\'s in CISM order');
+  const z18 = run18([user18, second18('z')], 'User then z'); ready(18, z18, 'second declaration renamed z');
+  eq(18, 'FR-98', [contract(base18)?.entities?.map(e => e.id), contract(z18)?.entities?.map(e => e.id)],
+    [['ent:' + ISSUES, 'ent:a', 'ent:user'], ['ent:' + ISSUES, 'ent:user', 'ent:z']], 'renaming a to z moves its entity after the User');
+  eq(18, 'FR-98', contract(z18)?.collections?.map(k => k.id), ['col:' + ISSUES, 'col:' + ASSIGNEE, 'col:' + REPORTER, 'col:' + PROJECT], 'collections follow the entity order');
+  const attrIds = (r, id) => entityOf(r, id)?.attributes?.map(a => a.id);
+  eq(18, 'FR-98 FR-21 FR-96', [attrIds(z18, 'ent:' + ISSUES), attrIds(z18, 'ent:user'), contract(z18)?.collections?.map(k => k.id).sort()],
+    [attrIds(base18, 'ent:' + ISSUES), attrIds(base18, 'ent:user'), contract(base18)?.collections?.map(k => k.id).sort()], 'no other entity, attribute or collection id changes');
+  eq(18, 'FR-96', attrIds(z18, 'ent:z'), attrIds(base18, 'ent:a')?.map(x => x.replace(/^att:a\//, 'att:z/')), 'the renamed entity\'s attribute ids follow its declared id');
+  const projected = [`att:${PROJECT}/id`, `att:${PROJECT}/name`];
+  const targets18 = r => contract(r)?.provenance?.decisions?.map(d => [d.target, same(d.proposed, projected) ? 'project' : 'other']);
+  eq(18, 'FR-46 FR-98', [targets18(base18), targets18(z18)], [[['/entities/1', 'project'], ['/entities/2', 'other']], [['/entities/1', 'other'], ['/entities/2', 'project']]],
+    'decisions follow the entity order and target each entity\'s position');
+  for (const [r, label] of [[base18, 'a'], [z18, 'z'], [t15, 'Annex C']]) {
+    const ids18 = allIds(r);
+    check(18, 'FR-98', ids18.length > 0 && new Set(ids18).size === ids18.length && !codes(r?.report)?.includes('NSC-R01'), `${label}: every id is unique (NSC-R01)`);
+    check(18, 'FR-98', ids18.length > 0 && ids18.every(x => !/[0-9]/.test(x)), `${label}: no id contains a declaration's index`);
+  }
+
+  // T-19: no change without declarations (FR-99). For the fixtures the oracle is the fixed contract:
+  // the v0.3.6 contract with generatorVersion nsc-gen/1.1.0 and contractSha256 recomputed.
+  for (const [input, name, expectedNotices] of [[teams, 'teams.csv', [notice('08', ['#/App Codes'])]],
+    [jira, 'jira-search.json', [notice('01', ['#/startAt', '#/total']), notice('02', ['#/issues/[]/fields/resolution']), notice('05', ['#/issues/[]/fields/components'])]]]) {
+    const expected = JSON.parse(decoder.decode(fixture(name.replace(/\.(csv|json)$/, '.contract.json'))));
+    for (const [opts, how] of [[{}, 'entities absent'], [{ entities: [] }, 'entities: []']]) {
+      const r = from(19, input, { name, ...opts }, `${name}, ${how}`);
+      eq(19, 'FR-99', contract(r), expected, `${name}, ${how}: the v0.3.6 contract at nsc-gen/1.1.0`);
+      eq(19, 'FR-99', notices(r), expectedNotices, `${name}, ${how}: the v0.3.6 notices`);
+    }
+  }
+  // For the first 100 T-11 inputs the oracle is the v0.3.6 build itself (src/ at commit 1808e16, build
+  // nsc-gen/1.0.0), run once on these inputs. Each 16-hex-digit entry is the start of the SHA-256 of the
+  // canonical form of { ok, error code, contract with generatorVersion set to nsc-gen/1.1.0 and contractSha256
+  // recomputed, notices as { code, items } }, never message text. The actual result is normalized the same
+  // way (a no-op for a conforming build), and its version and digest are asserted separately.
+  const V036 = 'c6f4ae5e4bf4b7bd52ae3f9ecb2c14f0bab59ac45624068296582a10bafb90f4c6272f4bee79e7fc366fc841caf681384d4aec502fbd8c33c44ce0d11b4068e3b6c39377672545cba968b0de5dff123c8b0df57038f1e9e109925cc1d4f45b79bfcf7e12d4a3162198cf8f359c2f99f40296d6cd03cacb892246d2ff2930b0cf6e0f086827921a3e1d3c04cba28a58b62080f4983a68f9d9f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14efdeed9b86d2a3794b02d6af5f203d920921c2f1b8c4efa94d4252974830c8d7f8704725b739ffc58be0134040c37cb56e3e303ae5142a64682c83ccd96490e430ab883783e0e71ffcd55725e11d0f0e712126ca97b33384b8f6ad2c3e7d2ae6a2205ec61d714517402b018b2abd37088ca9d59ba32f03020717e084eae6d2dbdc6d513b6eeee1ac74c7d0a397070708aa6826b35e5c6dc9d8f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14efe132de9ec8f9420ed855dd81bd300abd9349ed0a318373d700ef5d331e4f76ce5019fc6fd86bf64ce76d8da1851115d642a3c5609e9c6e7719e0096ae63efbfb07170df78c4534062982cfcddc9abbceb04bfaa5cc109adf2fc9fd73fff07b9e8160c0fbf9af81e80454b97378826c794d3946c99dc8fb425917cb1685d84ef3230ad5c84054bb42435b34fc31414084ecaa83c2c9a1ea71f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14ef67f314a95edb74195d129a9c0ad5c29a1cca4acb341e069f298acca01619118bcec540a2e6776af69d43fcb80d09e0098897325387288bf97ba19072cc49efaa26d922aec4805248aac0b5dc22ff35bd9dd94406e4e1d9cf4a85d87e6e7c7939dc44b53f8d7e00c1bcc8367fc2b3207e9be9f0dbc9f54a9f327141f8415a12dd7f08bcb1bd15c8bc3f4426025957ee3f9e323c2d68cfd188f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14ef';
+  const digest19 = r => {
+    const c = r?.contract ? structuredClone(r.contract) : null;
+    if (c?.provenance) { c.provenance.generatorVersion = 'nsc-gen/1.1.0'; c.provenance.contractSha256 = NSCValidator.hash(c); }
+    try { return sha256Hex(encoder.encode(canonicalize({ ok: r?.ok ?? null, error: r?.error?.code ?? null, contract: c, notices: notices(r) }))).slice(0, 16); }
+    catch { return null; }
+  };
+  check(19, 'FR-99', V036.length === 1600, 'one v0.3.6 digest per input');
+  t11.slice(0, 100).forEach(({ s, label }, i) => {
+    for (const [opts, how] of [[{}, 'absent'], [{ entities: [] }, '[]']]) {
+      const r = from(19, s, opts, `${label}, entities ${how}`);
+      check(19, 'FR-99', digest19(r) === V036.slice(16 * i, 16 * i + 16), `${label}, entities ${how}: the v0.3.6 result`);
+      if (r?.contract) check(19, 'FR-54 FR-99', r.contract.provenance?.generatorVersion === 'nsc-gen/1.1.0' && r.contract.provenance.contractSha256 === NSCValidator.hash(r.contract),
+        `${label}, entities ${how}: generatorVersion nsc-gen/1.1.0 and its digest`);
+    }
+  });
+
+  // T-20: 200 JSON inputs from a fixed seed, each with nested objects declared as one entity at one or two paths.
+  // Every ready class has a key of one primitive type and members of every §6.1 row; each refusal class names its code.
+  let seed20 = 0x2545f491;
+  const rand20 = () => { seed20 ^= seed20 << 13; seed20 ^= seed20 >>> 17; seed20 ^= seed20 << 5; return seed20 >>> 0; };
+  const n20 = () => 1 + rand20() % 999;
+  const KEYS20 = { string: () => 'k' + n20(), integer: () => n20(), number: () => n20() + 0.25, boolean: () => rand20() % 2 === 0 };
+  const KIND20 = { string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean' };
+  // The members of every §6.1 row. A union needs both shapes at a path, so the first object at a path
+  // gets a number for u and every later one an object.
+  const body20 = first => ({ s: 'v' + n20(), i: n20(), d: n20() + 0.5, b: rand20() % 2 === 0, nil: null, o: { c: n20(), nil: null }, e: {},
+    l: [n20(), n20()], el: [], nl: [null], lo: [{ x: n20() }], la: [[n20()]], lm: [n20(), { x: n20() }], u: first ? n20() : { x: n20() } });
+  const MEMBERS20 = [['s', 'string', 1], ['i', 'integer', 1], ['d', 'decimal', 1], ['b', 'boolean', 1], ['o.c', 'integer', 1], ['l', 'integer', '*'],
+    ['lo', 'object', '*'], ['la', 'object', '*'], ['lm', 'object', '*'], ['u', 'object', 1]];
+  const classes20 = [];
+  for (const keyType of Object.keys(KEYS20)) for (const paths of [1, 2]) for (const nested of [false, true])
+    classes20.push({ name: `${keyType} key at ${paths} path${paths > 1 ? 's' : ''}${nested ? ' under an envelope' : ''}`, expected: 'ready', keyType, paths, nested });
+  classes20.push(
+    { name: 'a null object at the declared path', expected: 'E12', keyType: 'string', paths: 1, nested: false, defect: 'null-object' },
+    { name: 'a key missing from one object', expected: 'E11', keyType: 'integer', paths: 2, nested: true, defect: 'key-missing' },
+    { name: 'a key null in one object', expected: 'E11', keyType: 'string', paths: 1, nested: true, defect: 'key-null' },
+    { name: 'a string key at one path and an integer key at the other', expected: 'E11', keyType: 'string', paths: 2, nested: false, defect: 'key-type' },
+    { name: 'a member list at one path and scalar at the other', expected: 'E13', keyType: 'number', paths: 2, nested: false, defect: 'shape' });
+  const make20 = ({ keyType, paths, nested, defect }) => {
+    const count = 3 + rand20() % 3, seen = new Set(), names = paths === 2 ? ['a', 'b'] : ['a'];
+    const object = p => {
+      const first = !seen.has(p); seen.add(p);
+      const o = { id: defect === 'key-type' && p === 'b' ? n20() : KEYS20[keyType](), ...body20(first) };
+      if (defect === 'shape' && p === 'b') o.l = n20();
+      return o;
+    };
+    // With four or more records, object a is absent from record 1, and under an envelope record 2's holder is null
+    // (a null higher up, which FR-92 allows).
+    const records = Array.from({ length: count }, (_, i) => {
+      const holder = {};
+      for (const p of names) { const o = object(p); if (!(p === 'a' && i === 1 && count > 3)) holder[p] = o; }
+      return nested ? { rid: n20(), f: i === 2 && count > 3 ? null : holder, note: 'n' + n20() } : { rid: n20(), ...holder, note: 'n' + n20() };
+    });
+    const at0 = nested ? records[0].f : records[0];
+    if (defect === 'null-object') at0.a = null;
+    if (defect === 'key-missing') delete at0.a.id;
+    if (defect === 'key-null') at0.a.id = null;
+    const prefix = nested ? '#/items/[]/f/' : '#/';
+    const declared = names.map(p => prefix + p);
+    if (rand20() % 2) declared.reverse();
+    return { doc: nested ? { total: count, items: records } : records, entities: [{ id: 'party', name: 'Party', key: 'id', paths: declared }] };
+  };
+  for (let i = 0; i < 200; i++) {
+    const cls = classes20[i % classes20.length], { doc, entities } = make20(cls), label = `${cls.name}, case ${i + 1}`;
+    const r = from(20, json(doc), { entities }, label);
+    if (cls.expected === 'ready') {
+      ready(20, r, label);
+      audit(20, r, doc, label);
+      check(20, 'FR-94 FR-95', contract(r)?.entities?.length === 2 && contract(r)?.collections?.length === 1 + cls.paths &&
+        attrs(r).filter(a => a.value?.kind === 'reference' && a.value.targetEntity === 'ent:party').length === cls.paths, `${label}: one entity, one collection and one reference per path`);
+      const party = entityOf(r, 'ent:party');
+      eq(20, 'FR-44 FR-96 FR-97', party && [party.identity, party.attributes.map(a => [a.name, a.value?.kind, a.value?.cardinality])],
+        [{ strategy: 'direct', components: ['att:party/id'], collisionPolicy: 'error' },
+          [['id', KIND20[cls.keyType], { min: 1, max: 1 }], ...MEMBERS20.map(([name, kind, max]) => [name, kind, { min: 0, max }])]], `${label}: key and members of every §6.1 row`);
+    } else refused(20, 'FR-91 FR-92 FR-93 FR-96', r, cls.expected, label);
+    check(20, 'FR-61', r?.error?.code !== 'NSC-GEN-E99', `${label}: never E99`);
   }
 }
