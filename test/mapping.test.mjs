@@ -1,4 +1,7 @@
 // Pinned module mapping: FR-20 through FR-32, FR-35, FR-50, FR-51, and placing FR-94's reference attributes.
+// NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): mapping fills each multiline entry's `attribute` with the
+// attribute's id (§11 Mapped, FR-52, G14). The multiline node ids used here hold no % and no unpaired surrogate, so
+// their raw and written (FR-57) forms coincide.
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -20,6 +23,7 @@ if(existsSync(fileURLToPath(SRC))) {
     assert(canon(m.nullCounts)===canon(format==='csv'?[0,0,1,0]:[0,0,0,0,0]),`FR-51: ${name} mapped source-node null counts are retained`);
     assert(canon(m.sourceNodes)===canon(expected.map(a=>a.id.slice(4).replace(/%20/g,' '))),`FR-21: ${name} sourceNodes retain raw CISM node ids`);
     assert(canon(notices(m))===canon(format==='csv'?{'NSC-GEN-N08':['#/App Codes']}:{'NSC-GEN-N02':['#/issues/[]/fields/resolution'],'NSC-GEN-N05':['#/issues/[]/fields/components']}),`FR-30: ${name} mapping notices and items match §16/§17`);
+    assert(canon(m.multiline)===canon(format==='csv'?[{node:'#/App Codes',attribute:'att:#/App%20Codes',count:2}]:[]),`FR-32 FR-52: ${name} multiline entries name node, attribute and count`);
   }
   const text=JSON.stringify([
     {id:1,s:'a',dec:1.5,b:true,obj:{x:1},list:[1,null,2.5],objects:[{x:1}],arrays:[[1],[2]],mixed:[1,{x:1}],u:1,empty:{},nil:null,emptyList:[],nullList:[null],nullable:[1]},
@@ -68,9 +72,18 @@ if(existsSync(fileURLToPath(SRC))) {
   {const d=infer('a,a_1,a,b\n1,2,3,4\n','csv'),r=run(d.root,'csv',1,d.csv);assert(canon(r.attributes?.map(a=>a.name))===canon(['a_1','b']),'FR-35: a distinct original header resembling a rename is retained');}
   const trimmed=infer(' Team ID ,notes\n1,"\nedge\n"\n2,"inside\nbreak"\n','csv'),tr=run(trimmed.root,'csv',2,trimmed.csv);
   assert(tr.attributes?.[0]?.source?.locator?.expression==='Team ID','FR-24: CSV column locators use BIBSS trimmed headers');
-  assert(canon(tr.multiline)===canon([{node:'#/notes',count:1}]),'FR-32: CSV edge line breaks are trimmed before multilineCount');
+  assert(canon(tr.multiline)===canon([{node:'#/notes',attribute:'att:#/notes',count:1}]),'FR-32: CSV edge line breaks are trimmed before multilineCount');
   const lineNode=infer(JSON.stringify({id:1,lines:['a\nb','c\rd','e\r\nf']})).root,lr=run(lineNode,'json',1);
-  assert(canon(lr.multiline)===canon([{node:'#/lines',count:3}]),'FR-32: array string items count LF, CR and CRLF once each');
+  assert(canon(lr.multiline)===canon([{node:'#/lines',attribute:'att:#/lines',count:3}]),'FR-32: array string items count LF, CR and CRLF once each');
+  {
+    // FR-52: for an array of strings, node is the array node and count its item node's; equal elements count twice.
+    const t=run(infer(JSON.stringify({tags:['a\nb','a\nb','c\rd','plain']})).root,'json',1);
+    assert(canon(t.multiline)===canon([{node:'#/tags',attribute:'att:#/tags',count:3}]),'FR-52: an array of strings gives one entry, the array node, counting every element');
+    // The attribute is the FR-21 id (FR-22 encoding); several entries in CISM order; a non-string never qualifies.
+    const w=run(infer(JSON.stringify([{n:1,'b c':'x\ny',k:'plain',z:['p\rq','r']},{n:2,'b c':'s\nt',k:'q'}])).root,'json',2);
+    assert(canon(w.multiline)===canon([{node:'#/b c',attribute:'att:#/b%20c',count:2},{node:'#/z',attribute:'att:#/z',count:1}]),'FR-21 FR-22 FR-52: each entry names its attribute id, in CISM order');
+    assert((w.multiline||[]).every(x=>w.attributes?.some(a=>a.id===x.attribute&&a.value?.kind==='string')),'FR-52: every entry names one of the mapped attributes, of kind string');
+  }
   assert(canon(notices(lr)['NSC-GEN-N08'])===canon(['#/lines']),'FR-32: N08 uses the attribute array node id');
   // FR-94 (§11 mapping row): with a fifth argument, a member whose node id is a key of `references` is not
   // mapped; its reference attribute stands in its place. sourceNodes holds the object node id, edgeOccurrences

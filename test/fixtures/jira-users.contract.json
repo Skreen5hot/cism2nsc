@@ -330,7 +330,7 @@
   },
   "provenance": {
     "generator": "nsc-gen",
-    "generatorVersion": "nsc-gen/1.1.0",
+    "generatorVersion": "nsc-gen/1.2.0",
     "generatedAt": "2026-12-02T00:00:00Z",
     "decisions": [
       {
@@ -347,7 +347,7 @@
         "at": "2026-12-02T00:00:00Z"
       }
     ],
-    "contractSha256": "22f48dc5173836951525a612c0d0319a09881e410093c3324822e8bdee8095c6"
+    "contractSha256": "1ecf63deb5859bddbacd3dd31d928dd696abdbb6bed35e96376916e3790491ab"
   },
   "extensions": {
     "nsc-gen:generation": {

@@ -1,5 +1,7 @@
 // Pinned module entities: FR-44, FR-46, FR-91 to FR-97, and the entity and collection order of FR-98.
 // planEntities (FR-91 to FR-93) and mapEntities (FR-44, FR-46, FR-94 to FR-98; E13), public exports of §11 only.
+// NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): null objects at a declared path are accepted and
+// counted nowhere (G13, D22); E12 means only a sampled CISM; each multiline entry names its attribute (G14, FR-52).
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -13,6 +15,7 @@ if(existsSync(fileURLToPath(SRC))) {
   const same=(a,b)=>{try{return canon(a)===canon(b);}catch{return false;}};
   const fixture=n=>readFileSync(new URL('./fixtures/'+n,import.meta.url),'utf8');
   const usersContract=JSON.parse(fixture('jira-users.contract.json')),usersDecl=JSON.parse(fixture('jira-users.entities.json'));
+  const searchUsersContract=JSON.parse(fixture('jira-search-users.contract.json')),searchDecl=JSON.parse(fixture('jira-search.entities.json'));
   const ISSUES='#/issues/[]',ASSIGNEE=ISSUES+'/fields/assignee',REPORTER=ISSUES+'/fields/reporter';
   // Read-only helpers over the CISM: a node by id (properties and array items), and an object's edge by name.
   const find=(node,id)=>{if(!node||typeof node!=='object')return null;if(node.id===id)return node;for(const e of node.properties||[]){const f=find(e.target,id);if(f)return f;}return node.itemType?find(node.itemType,id):null;};
@@ -69,9 +72,25 @@ if(existsSync(fileURLToPath(SRC))) {
     [[{id:'a',key:'accountId',paths:[F+'/assignee']},{id:'b',key:'accountId',paths:[F+'/assignee']}],'one path in two declarations'],
   ]) assert(code(P(doc,docSet,ctx(entities),'json'))==='NSC-GEN-E10',`FR-91: ${label} is E10`);
   {const c=infer('a,b\n1,2\n',{format:'csv'});for(const paths of [['#'],['#/a']]) assert(code(P(c,rootSet(c),ctx(d(paths,'a')),'csv'))==='NSC-GEN-E10',`FR-91: a declaration with a CSV CISM is E10 (${paths[0]})`);}
-  assert(code(P(doc,docSet,ctx(d([F+'/nul'],'id')),'json'))==='NSC-GEN-E12','FR-92: a null object at the declared path is E12');
+  {
+    // FR-92 (v0.4.1, G13): a null object at a declared path is not a match, and is accepted.
+    const r=P(doc,docSet,ctx(d([F+'/nul'],'id')),'json'),p=Array.isArray(r)?r[0]:null;
+    assert(Array.isArray(r)&&r.length===1&&p?.paths?.[0]?.nodeId===F+'/nul','FR-92: a null object at the declared path is accepted, not E12');
+    assert(same(p?.paths?.[0]?.keyEdge,edge(find(doc.root,F+'/nul'),'id')),'FR-93: the key edge of a path holding null objects');
+  }
   {const s=structuredClone(users);s.sampling.applied=true;assert(code(P(s,arraySet(s,'issues',[]),ctx(usersDecl),'json'))==='NSC-GEN-E12','FR-92: a CISM that describes a sample is E12');}
+  {const s=structuredClone(doc);s.sampling.applied=true;assert(code(P(s,arraySet(s,'issues',[]),ctx(d([F+'/nul'],'id')),'json'))==='NSC-GEN-E12','FR-92: a sampled CISM with null objects at the path is E12');}
   {const nested=infer(JSON.stringify([{f:{o:{id:1}}},{f:null}]));assert(Array.isArray(P(nested,rootSet(nested),ctx(d(['#/f/o'],'id')),'json')),'FR-92: a null higher up is not a null match');}
+  {
+    // FR-93: the key is counted against the objects that are not null (occurrences less nullCount).
+    const n=infer(JSON.stringify([{a:{id:'x'}},{a:null},{a:{id:'y',m:1}}])),ns=rootSet(n);
+    assert(Array.isArray(P(n,ns,ctx(d(['#/a'],'id')),'json')),'FR-93: a key present in every object that is not null');
+    for(const [rows,label] of [[[{a:{id:'x'}},{a:{m:1}},{a:null}],'missing from an object that is not null'],[[{a:{id:'x'}},{a:{id:null}},{a:null}],'null in an object beside a null object'],[[{a:{m:1}},{a:null}],'never present, the other object null']]) {
+      const c=infer(JSON.stringify(rows));assert(code(P(c,rootSet(c),ctx(d(['#/a'],'id')),'json'))==='NSC-GEN-E11',`FR-93: a key ${label} is E11`);
+    }
+    const always=infer(JSON.stringify([{a:null,k:1},{a:null,k:2}]));
+    assert(code(P(always,rootSet(always),ctx(d(['#/a'],'id')),'json'))==='NSC-GEN-E10','FR-91: a path null in every record is not an object node (E10)');
+  }
   const keys=infer(JSON.stringify([
     {a:{id:'u1',o:{x:1},arr:[1],nul:null,opt:1,sometimes:1,'bad\nkey':'k1','\uD800':'s1',mixed:'x'},b:{id:'v1',mixed:1}},
     {a:{id:'u2',o:{x:2},arr:[2],nul:null,sometimes:null,'bad\nkey':'k2','\uD800':'s2',mixed:'y'},b:{id:'v2',mixed:2}}]));
@@ -81,9 +100,13 @@ if(existsSync(fileURLToPath(SRC))) {
     ['opt',['#/a'],'missing from one object'],['sometimes',['#/a'],'null in one object'],['mixed',['#/a','#/b'],'a string at one path and an integer at the other'],
     ['bad\nkey',['#/a'],'a name holding a control character'],['\uD800',['#/a'],'a name holding an unpaired surrogate']])
     assert(code(P(keys,keysSet,ctx(d(paths,key)),'json'))==='NSC-GEN-E11',`FR-93: a key ${label} is E11`);
-  // FR-9: E10, then E12, then E11, across all declarations whatever their order.
-  assert(code(P(doc,docSet,ctx([{id:'n',key:'id',paths:[F+'/nul']},{id:'z',key:'id',paths:['#/nowhere']}]),'json'))==='NSC-GEN-E10','FR-9: E10 before E12');
-  assert(code(P(doc,docSet,ctx([{id:'a',key:'missing',paths:[F+'/assignee']},{id:'n',key:'id',paths:[F+'/nul']}]),'json'))==='NSC-GEN-E12','FR-9: E12 before E11');
+  // FR-9: E10, then E12, then E11, across all declarations whatever their order. E12 needs a sampled CISM.
+  {
+    const s=structuredClone(doc);s.sampling.applied=true;const ss=arraySet(s,'issues',['#/total','#/meta']);
+    assert(code(P(s,ss,ctx([{id:'n',key:'id',paths:[F+'/nul']},{id:'z',key:'id',paths:['#/nowhere']}]),'json'))==='NSC-GEN-E10','FR-9: E10 before E12');
+    assert(code(P(s,ss,ctx([{id:'a',key:'missing',paths:[F+'/assignee']},{id:'n',key:'id',paths:[F+'/nul']}]),'json'))==='NSC-GEN-E12','FR-9: E12 before E11');
+    assert(code(P(doc,docSet,ctx([{id:'a',key:'missing',paths:[F+'/assignee']},{id:'n',key:'id',paths:[F+'/nul']}]),'json'))==='NSC-GEN-E11','FR-93: the same declarations unsampled are E11');
+  }
 
   // ---- mapEntities (FR-44, FR-46, FR-94 to FR-98) ----
   const usersCtx=ctx(usersDecl,{entityName:'issue'}),usersPlans=[plan(users,usersSet,'user','accountId',[ASSIGNEE,REPORTER],'User')];
@@ -127,7 +150,40 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(same(sorted(sd.notices),[['NSC-GEN-N02',['#/a/gone','#/b/gone']],['NSC-GEN-N04',['#/a/mix','#/a/num','#/b/mix','#/b/num']],['NSC-GEN-N05',['#/a/list','#/b/list']],['NSC-GEN-N06',['#/a/bad\nm']],['NSC-GEN-N08',['#/a/text']]]),
     'FR-30 FR-63 §6.2: notices list nodes inside declared objects, one per code, in code order; the half-null member is in none');
   assert(same([...(sd.omitted||[])].sort(),['#/a/bad\nm','#/a/gone','#/b/gone']),'FR-52 §6.2: omitted lists the N02 and N06 nodes, never the half-null member');
-  assert(same(sd.multiline,[{node:'#/a/text',count:1}]),'FR-32 FR-52 §6.2: multiline lists only the node that qualifies');
+  assert(same(sd.multiline,[{node:'#/a/text',attribute:'att:thing/text',count:1}]),'FR-32 FR-52 §6.2: multiline lists only the node that qualifies, naming the entity\'s attribute');
+  {
+    // FR-52 (G14): a member multi-line at both paths gives two entries, one per node, naming one attribute; a
+    // multi-line key names the key's attribute, and no entry names a reference. Declared's own order is not fixed.
+    const c=infer(JSON.stringify([{a:{id:'k\n1',t:'p\nq'},b:{id:'k2',t:'r\rs'}},{a:{id:'k3',t:'p\nq'},b:{id:'k\r\n4',t:'one'}}])),rs=rootSet(c);
+    const m=M([plan(c,rs,'thing','id',['#/a','#/b'])],rs,ctx(d(['#/a','#/b'],'id','thing')));
+    const byNode=xs=>[...(xs||[])].sort((x,y)=>x.node<y.node?-1:x.node>y.node?1:0);
+    assert(same(byNode(m.multiline),[{node:'#/a/id',attribute:'att:thing/id',count:1},{node:'#/a/t',attribute:'att:thing/t',count:2},{node:'#/b/id',attribute:'att:thing/id',count:1},{node:'#/b/t',attribute:'att:thing/t',count:1}]),
+      'FR-52: one entry per node; the two nodes of a member name its one attribute; equal values count in each record; the key\'s entries name att:thing/id');
+    assert((m.multiline||[]).every(x=>!['att:#/a','att:#/b'].includes(x.attribute)),'FR-52: no multiline entry names a reference');
+  }
+  {
+    // FR-92, FR-94, FR-96 (G13): jira-search.json with its declaration gives exactly jira-search-users.contract.json's
+    // User entity, collection, reference and decision; the null assignee is counted nowhere.
+    const s=infer(fixture('jira-search.json')),ss=arraySet(s,'issues',['#/startAt','#/total']),k=ctx(searchDecl);
+    const plans=P(s,ss,k,'json');
+    assert(Array.isArray(plans)&&plans.length===1&&plans[0]?.name==='user','FR-92 FR-95: the declaration on a path holding a null object is planned');
+    const m=Array.isArray(plans)?M(plans,ss,k):{};
+    assert(same(m.entities,[searchUsersContract.entities[1]]),'FR-44 FR-96 FR-97: the User entity of jira-search-users.contract.json, sampleSize 1');
+    assert(same(m.collections,searchUsersContract.collections.slice(1)),'FR-95: the assignee collection');
+    assert(same(m.references?.get?.(ASSIGNEE),searchUsersContract.entities[0].attributes[3]),'FR-94: the reference attribute, present in 1 of 2 records');
+    assert(same(m.decisions,searchUsersContract.provenance.decisions),'FR-46: the decision proposes the flattened key id');
+    assert(same([m.omitted,m.multiline,pairs(m.notices)],[[],[],[]]),'FR-52 FR-63: the User adds no omission, multi-line entry or notice');
+  }
+  {
+    // FR-96 (G13): two paths, one sometimes null; only the objects that are not null are summed.
+    const rows=[{a:{id:'x',n:1},b:{id:'y',n:2}},{a:null,b:{id:'z'}},{a:{id:'w'},b:{id:'v',n:3}}];
+    const c=infer(JSON.stringify(rows)),rs=rootSet(c),m=M([plan(c,rs,'thing','id',['#/a','#/b'])],rs,ctx(d(['#/a','#/b'],'id','thing')));
+    assert(same(m.entities?.[0]?.attributes?.map(a=>[a.id,a.evidence]),[['att:thing/id',{sampleSize:5,occurrences:5,observedValueCount:5,typeDistribution:{string:5}}],['att:thing/n',{sampleSize:5,occurrences:3,observedValueCount:3,typeDistribution:{integer:3}}]]),
+      'FR-92 FR-96: sampleSize is the 5 objects that are not null; the null is counted nowhere');
+    assert(same(['#/a','#/b'].map(p=>m.references?.get?.(p)?.evidence),[{sampleSize:3,occurrences:2,observedValueCount:2,typeDistribution:{string:2}},{sampleSize:3,occurrences:3,observedValueCount:3,typeDistribution:{string:3}}]),
+      'FR-94: each reference has the record sample size and the key edge\'s occurrences at its path');
+    assert(same([m.omitted,pairs(m.notices)],[[],[]]),'FR-30 FR-52: a null object is not an omission and raises no notice');
+  }
   for(const [r,label] of [
     [[{a:{id:'x',m:{v:1}},b:{id:'y',m:1}},{a:{id:'z',m:2},b:{id:'w',m:2}}],'kind object against a primitive'],
     [[{a:{id:'x',m:[{v:1}]},b:{id:'y',m:[1]}}],'a list of objects against a list of integers'],

@@ -1,0 +1,314 @@
+{
+  "contractVersion": "1.0",
+  "kind": "normalized-source-contract",
+  "contractId": "nsc:gen:b1bfbe3941c010a4",
+  "source": {
+    "system": "unknown",
+    "extractKind": "json",
+    "artifacts": [
+      {
+        "id": "art:source",
+        "role": "instance-snapshot",
+        "name": "jira-search.json",
+        "mediaType": "application/json",
+        "sha256": "b1bfbe3941c010a484e801c6abd5606a201788e55ca359cda3856f5d626f2bd0"
+      }
+    ]
+  },
+  "collections": [
+    {
+      "id": "col:#/issues/[]",
+      "entity": "ent:#/issues/[]",
+      "artifact": "art:source",
+      "discoveryStatus": "observed",
+      "locator": {
+        "language": "jsonpath",
+        "expression": "$.issues[*]",
+        "confidence": "observed"
+      }
+    },
+    {
+      "id": "col:#/issues/[]/fields/assignee",
+      "entity": "ent:user",
+      "artifact": "art:source",
+      "discoveryStatus": "observed",
+      "locator": {
+        "language": "jsonpath",
+        "expression": "$.issues[*].fields.assignee",
+        "confidence": "observed"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "ent:#/issues/[]",
+      "name": "record",
+      "discoveryStatus": "observed",
+      "identity": {
+        "strategy": "provisional",
+        "components": [
+          "att:#/issues/[]/key"
+        ]
+      },
+      "attributes": [
+        {
+          "id": "att:#/issues/[]/key",
+          "name": "key",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "jsonpath",
+              "expression": "$.key",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "string",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          "absence": {
+            "missing": "no-observation",
+            "null": "no-value",
+            "emptyString": "no-value",
+            "emptyArray": "not-applicable"
+          },
+          "evidence": {
+            "sampleSize": 2,
+            "occurrences": 2,
+            "observedValueCount": 2,
+            "typeDistribution": {
+              "string": 2
+            }
+          }
+        },
+        {
+          "id": "att:#/issues/[]/fields/summary",
+          "name": "fields.summary",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "jsonpath",
+              "expression": "$.fields.summary",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "string",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          "absence": {
+            "missing": "no-observation",
+            "null": "no-value",
+            "emptyString": "no-value",
+            "emptyArray": "not-applicable"
+          },
+          "evidence": {
+            "sampleSize": 2,
+            "occurrences": 2,
+            "observedValueCount": 2,
+            "typeDistribution": {
+              "string": 2
+            }
+          }
+        },
+        {
+          "id": "att:#/issues/[]/fields/labels",
+          "name": "fields.labels",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "jsonpath",
+              "expression": "$.fields.labels[*]",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "string",
+            "cardinality": {
+              "min": 0,
+              "max": "*"
+            }
+          },
+          "absence": {
+            "missing": "no-observation",
+            "null": "no-value",
+            "emptyString": "no-value",
+            "emptyArray": "no-value"
+          },
+          "evidence": {
+            "sampleSize": 2,
+            "occurrences": 2,
+            "observedValueCount": 2,
+            "typeDistribution": {
+              "string": 2
+            }
+          }
+        },
+        {
+          "id": "att:#/issues/[]/fields/assignee",
+          "name": "fields.assignee",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "jsonpath",
+              "expression": "$.fields.assignee.accountId",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "reference",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "targetEntity": "ent:user",
+            "containment": "referenced"
+          },
+          "absence": {
+            "missing": "no-observation",
+            "null": "no-value",
+            "emptyString": "no-value",
+            "emptyArray": "not-applicable"
+          },
+          "evidence": {
+            "sampleSize": 2,
+            "occurrences": 1,
+            "observedValueCount": 1,
+            "typeDistribution": {
+              "string": 1
+            }
+          }
+        },
+        {
+          "id": "att:#/issues/[]/fields/components",
+          "name": "fields.components",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "jsonpath",
+              "expression": "$.fields.components[*]",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "object",
+            "cardinality": {
+              "min": 0,
+              "max": "*"
+            }
+          },
+          "absence": {
+            "missing": "no-observation",
+            "null": "no-value",
+            "emptyString": "no-value",
+            "emptyArray": "no-value"
+          },
+          "evidence": {
+            "sampleSize": 2,
+            "occurrences": 2,
+            "observedValueCount": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "ent:user",
+      "name": "user",
+      "discoveryStatus": "observed",
+      "identity": {
+        "strategy": "direct",
+        "components": [
+          "att:user/accountId"
+        ],
+        "collisionPolicy": "error"
+      },
+      "attributes": [
+        {
+          "id": "att:user/accountId",
+          "name": "accountId",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "jsonpath",
+              "expression": "$.accountId",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "string",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          "absence": {
+            "missing": "error",
+            "null": "error",
+            "emptyString": "error",
+            "emptyArray": "not-applicable"
+          },
+          "evidence": {
+            "sampleSize": 1,
+            "occurrences": 1,
+            "observedValueCount": 1,
+            "typeDistribution": {
+              "string": 1
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "failOnUnknownEntity": true,
+    "failOnUnknownAttribute": false,
+    "failOnUnresolvedReference": false,
+    "accounting": {
+      "inputUnit": "record",
+      "requireCompleteAccounting": true,
+      "silentDropAllowed": false,
+      "classifications": [
+        "observation",
+        "rejected"
+      ]
+    }
+  },
+  "provenance": {
+    "generator": "nsc-gen",
+    "generatorVersion": "nsc-gen/1.2.0",
+    "generatedAt": "2026-12-02T00:00:00Z",
+    "decisions": [
+      {
+        "target": "/entities/1",
+        "outcome": "overridden",
+        "proposed": [
+          "att:#/issues/[]/fields/assignee/accountId"
+        ],
+        "by": "caller",
+        "at": "2026-12-02T00:00:00Z"
+      }
+    ],
+    "contractSha256": "2e293e4eefe47712da536460c77947f88516b70f1a5a605cbd91084e54e726b2"
+  },
+  "extensions": {
+    "nsc-gen:generation": {
+      "cismVersion": "1.7",
+      "recordNode": "#/issues/[]",
+      "omitted": [
+        "#/startAt",
+        "#/total",
+        "#/issues/[]/fields/resolution"
+      ],
+      "multiline": [],
+      "sampling": {
+        "applied": false
+      }
+    }
+  }
+}

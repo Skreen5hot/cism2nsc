@@ -1,4 +1,6 @@
-// Pinned nsc-gen: FR-1, FR-5..FR-9, FR-54, FR-55, FR-60..FR-63, FR-99; T-1..T-12, T-15, T-16, T-19.
+// Pinned nsc-gen: FR-1, FR-5..FR-9, FR-54, FR-55, FR-60..FR-63, FR-99; T-1..T-12, T-15, T-16, T-19, T-21, T-22.
+// NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): build nsc-gen/1.2.0; null objects at a declared path are
+// accepted (G13, D22) and E12 means only a sampled CISM; each multiline entry names its attribute (G14).
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -21,7 +23,7 @@ if(existsSync(fileURLToPath(SRC))) {
   const from=(input,options={},id='FR-8')=>call(G.fromSource,[input,{name:'data.json',generatedAt:AT,...options}],id);
   const pairs=r=>(r.notices||[]).map(n=>[n.code,n.items??null]);
   const ser=c=>{try{return G.serialize(c);}catch{assert(false,'FR-55: serialization of a generated contract does not throw');return null;}};
-  assert(G.build==='nsc-gen/1.1.0','FR-54 FR-99: NSCGen.build is the specified generator version');
+  assert(G.build==='nsc-gen/1.2.0','FR-54 FR-99: NSCGen.build is the specified generator version');
   for(const [file,group] of [['teams.csv','T-1'],['jira-search.json','T-2']]) {
     const input=read(file),expected=JSON.parse(read(file.replace(/\.(csv|json)$/,'.contract.json'))),r=from(input,{name:file},group);
     assert(r.ok===true && canon(r.contract)===canon(expected),`${group}: fromSource matches the complete worked-example contract`);
@@ -62,6 +64,7 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(duplicate.ok===true && canon(pairs(duplicate))===canon([['NSC-GEN-N10',['#/a','#/a_1']]]),'T-4: repeated empty headers use N10 only');
   const strings=from(JSON.stringify({id:1,lines:['a\nb','c']}));
   assert(strings.contract?.entities?.[0]?.attributes?.[1]?.value?.cardinality?.max==='*' && strings.notices?.some(n=>n.code==='NSC-GEN-N08'),'T-4: primitive string arrays retain list cardinality and multiline notice');
+  assert(canon(strings.contract?.extensions?.['nsc-gen:generation']?.multiline)===canon([{node:'#/lines',attribute:'att:#/lines',count:1}]),'T-21 FR-52: the multiline entry names the array node, its attribute and the item count');
   const key=from('[{"objects":[{}],"id":1},{"objects":[],"id":2}]',{key:'id',decidedBy:'reviewer'});
   assert(key.ok===true && key.contract?.entities?.[0]?.identity?.strategy==='direct' && key.contract?.provenance?.decisions?.[0]?.by==='reviewer','T-6: a valid key overrides provisional identity with a decision');
   assert(from('{"a.b":1,"a":{"b":2}}',{key:'a.b'}).error?.code==='NSC-GEN-E07','T-6: ambiguous attribute names refuse a key');
@@ -127,22 +130,39 @@ if(existsSync(fileURLToPath(SRC))) {
   // FR-9's new step: the declared entities are checked after the record set and before the attributes.
   const searchText=read('jira-search.json').toString('utf8'),searchDecl=JSON.parse(read('jira-search.entities.json'));
   const nowhere=[{id:'x',key:'id',paths:['#/nowhere']}];
+  // E12 now needs a sampled CISM (FR-92): a JSON array of more root values than BIBSS's default sample, with sample: true.
+  const many=JSON.stringify(Array.from({length:2001},(_,i)=>({n:i,o:i%3?{id:i}:null}))),manyDecl=[{id:'o',key:'id',paths:['#/o']}];
   for(const [r,code,why] of [
     [generate({...c,version:'1.6'},{...context,entities:'not an array'}),'NSC-GEN-E02','FR-9: entities are part of the context, checked before the CISM'],
     [generate({...c,version:'1.6'},{...context,entities:nowhere}),'NSC-GEN-E01','FR-9: the CISM before the declared entities'],
     [from(input,{recordSet:'#/missing',entities:nowhere}),'NSC-GEN-E04','FR-9: the record set before the declared entities'],
     [from('[1,2]',{entities:nowhere}),'NSC-GEN-E03','FR-9: E03 before the declared entities'],
-    [from(searchText,{entities:[...searchDecl,...nowhere]}),'NSC-GEN-E10','FR-9: E10 before E12'],
-    [from(searchText,{entities:[{...searchDecl[0],key:'missing'}]}),'NSC-GEN-E12','FR-9: E12 before E11'],
+    [from(many,{sample:true,entities:[...manyDecl,...nowhere]}),'NSC-GEN-E10','FR-9: E10 before E12'],
+    [from(many,{sample:true,entities:[{...manyDecl[0],key:'missing'}]}),'NSC-GEN-E12','FR-9: E12 before E11'],
+    [from(many,{entities:[{...manyDecl[0],key:'missing'}]}),'NSC-GEN-E11','FR-93: the same key unsampled is E11'],
     [from(JSON.stringify([{a:{id:'x',m:1},b:{id:1,m:[1]}}]),{entities:[{id:'t',key:'id',paths:['#/a','#/b']}]}),'NSC-GEN-E11','FR-9: E11 before E13'],
     [from(JSON.stringify([{a:{id:'x',m:1},b:{id:'y',m:[1]}}]),{entities:[{id:'t',key:'id',paths:['#/a','#/b']}],key:'missing'}),'NSC-GEN-E13','FR-9: E13 before the identity'],
-    [from('[{"u":{"id":null}},{"u":null}]',{entities:[{id:'u',key:'id',paths:['#/u']}]}),'NSC-GEN-E12','FR-9: the declared entities before the attributes (E05)'],
+    [from('[{"u":{"id":null}},{"u":null}]',{entities:[{id:'u',key:'id',paths:['#/u']}]}),'NSC-GEN-E11','FR-9: the declared entities before the attributes (E11 before E05, a null object accepted)'],
+    [from(JSON.stringify(Array.from({length:2001},()=>({n:null,u:{id:null}}))),{sample:true,entities:[{id:'u',key:'id',paths:['#/u']}]}),'NSC-GEN-E12','FR-9: E12 before E11 and E05'],
     [from('a,\n1,2\n',{name:'data.csv',entities:[{id:'a',key:'a',paths:['#/a']}]}),'NSC-GEN-E10','FR-9: the declared entities before the attributes (E06)'],
     [from(users,{entities:usersDecl,key:'fields.assignee'}),'NSC-GEN-E07','FR-45: a key naming a reference attribute'],
+    [from(JSON.stringify([{a:{id:'x'}},{a:{n:1}},{a:null}]),{entities:[{id:'t',key:'id',paths:['#/a']}]}),'NSC-GEN-E11','FR-93: a key missing from an object that is not null'],
+    [from(JSON.stringify([{a:null,k:1},{a:null,k:2}]),{entities:[{id:'t',key:'id',paths:['#/a']}]}),'NSC-GEN-E10','FR-91: a path null in every record is not an object node'],
   ]) assert(r.ok===false && r.error?.code===code && r.contract===null && r.report===null,why);
   {
-    const r=from(searchText,{name:'jira-search.json',entities:searchDecl});
-    assert(r.error?.code==='NSC-GEN-E12' && canon(pairs(r))===canon([['NSC-GEN-N01',['#/startAt','#/total']]]),'FR-62: E12 carries the record-set step\'s notices only');
+    // T-22 (G13): jira-search.json with its declaration is accepted and gives jira-search-users.contract.json.
+    const expected=JSON.parse(read('jira-search-users.contract.json'));
+    const r=from(searchText,{name:'jira-search.json',entities:searchDecl},'T-22');
+    assert(r.ok===true && canon(r.contract)===canon(expected),'T-22: fromSource with jira-search.entities.json gives jira-search-users.contract.json');
+    assert(r.report?.valid===true && r.report?.readiness?.status==='ready' && canon((r.report?.diagnostics||[]).map(d=>[d.code,d.path]))===canon([['NSC-A05','/entities/0/identity']]),'FR-60: valid and ready with only NSC-A05 at /entities/0/identity');
+    assert(r.report?.computedSha256===expected.provenance.contractSha256 && r.contract?.provenance?.contractSha256===V.hash(expected),'FR-54: the jira-search-users digest is computed last with the vendored hash');
+    assert(canon(pairs(r))===canon([['NSC-GEN-N01',['#/startAt','#/total']],['NSC-GEN-N02',['#/issues/[]/fields/resolution']],['NSC-GEN-N05',['#/issues/[]/fields/components']]]),'FR-63 FR-99: the notices are Annex B\'s');
+    const direct=generate(infer(searchText),ctx(searchText,{name:'jira-search.json',entities:searchDecl}));
+    assert(canon(direct.contract)===canon(expected),'FR-5: generate on the CISM with the same context gives the same contract');
+    const sampled=from(many,{sample:true,entities:manyDecl});
+    assert(sampled.error?.code==='NSC-GEN-E12' && canon(pairs(sampled))===canon([]),'FR-62: E12 carries the record-set step\'s notices only (none for a root array; no N07)');
+    const unsampled=from(many,{entities:manyDecl});
+    assert(unsampled.ok===true && unsampled.contract?.entities?.[1]?.attributes?.[0]?.evidence?.sampleSize===1334,'FR-92 FR-96: the same array unsampled is accepted, counting only the 1334 objects that are not null');
     const n03=from('{"total":1,"rows":[{"id":1,"o":{"k":null}}],"other":[{"v":1}]}',{entities:[{id:'o',key:'k',paths:['#/rows/[]/o']}]});
     assert(n03.error?.code==='NSC-GEN-E11' && canon(pairs(n03))===canon([['NSC-GEN-N01',['#/total','#/other']],['NSC-GEN-N03',['#/rows/[]','#/other/[]']]]),'FR-62: E11 carries N01 and N03 from the record-set step and nothing from mapping');
   }

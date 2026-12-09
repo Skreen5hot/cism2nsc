@@ -206,9 +206,9 @@
   },
   "provenance": {
     "generator": "nsc-gen",
-    "generatorVersion": "nsc-gen/1.1.0",
+    "generatorVersion": "nsc-gen/1.2.0",
     "generatedAt": "2026-12-02T00:00:00Z",
-    "contractSha256": "637d483b8222e17d48e9f6524fc86268a08bf5a4c39da6bc24cbaf65faae50d2"
+    "contractSha256": "fdba971a2091ad64ec02457f833ae4e8b306760eac207fdf09d266e1b1b3cdcd"
   },
   "extensions": {
     "nsc-gen:generation": {
@@ -218,6 +218,7 @@
       "multiline": [
         {
           "node": "#/App Codes",
+          "attribute": "att:#/App%20Codes",
           "count": 2
         }
       ],

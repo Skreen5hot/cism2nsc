@@ -1,4 +1,5 @@
 // Pinned cli: FR-80, FR-81, FR-82 (T-13, with --entities), public subprocess interface only.
+// NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): jira-search.entities.json on jira-search.json is accepted.
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -64,8 +65,14 @@ if(existsSync(fileURLToPath(CLI))) {
     assert(declared.stderr==='NSC-GEN-N01 #/startAt, #/total\n','FR-80: the Annex C notice prints on stderr');
     const order=run(fixed(['--entity-name','issue','--entities',usersEntities,users]));
     assert(order.status===0 && order.stdout===annexC+'\n','FR-81: --entities may precede the file');
-    const e12=run(fixed([fixture('jira-search.json'),'--entities',fixture('jira-search.entities.json')]));
-    assert(e12.status===1 && e12.stdout==='' && /^NSC-GEN-E12\s/m.test(e12.stderr),'FR-82: jira-search.entities.json on jira-search.json exits 1 with E12 and no contract');
+    // v0.4.1 (T-13, G13): the null assignee is accepted, so this prints jira-search-users.contract.json.
+    const searchUsers=run(fixed([fixture('jira-search.json'),'--entities',fixture('jira-search.entities.json')]));
+    assert(searchUsers.status===0 && searchUsers.stdout===canon(JSON.parse(readFileSync(fixture('jira-search-users.contract.json'),'utf8')))+'\n','FR-80 FR-81 T-13: --entities jira-search.entities.json on jira-search.json prints jira-search-users.contract.json\'s canonical form');
+    assert(searchUsers.stderr==='NSC-GEN-N01 #/startAt, #/total\nNSC-GEN-N02 #/issues/[]/fields/resolution\nNSC-GEN-N05 #/issues/[]/fields/components\n','FR-80: Annex B\'s notices print on stderr');
+    const rowsDecl=join(tmp,'o.entities.json');writeFileSync(rowsDecl,'[{"id":"o","key":"id","paths":["#/o"]}]');
+    const many=join(tmp,'many.json');writeFileSync(many,JSON.stringify(Array.from({length:2001},(_,i)=>({n:i,o:{id:i}}))));
+    const e12=run(fixed([many,'--sample','--entities',rowsDecl]));
+    assert(e12.status===1 && e12.stdout==='' && /^NSC-GEN-E12\s/m.test(e12.stderr),'FR-82: --entities with --sample on a sampled JSON array exits 1 with E12 and no contract');
     const notArray=join(tmp,'object.entities.json');writeFileSync(notArray,'{"id":"user"}');
     const e02=run(fixed([users,'--entities',notArray]));
     assert(e02.status===1 && e02.stdout==='' && /^NSC-GEN-E02\s/m.test(e02.stderr),'FR-81 FR-82: a JSON --entities value that is not a declaration array is passed on and refused with E02, exit 1');
@@ -76,7 +83,7 @@ if(existsSync(fileURLToPath(CLI))) {
     }
     // Supply a documented E99 Result through an isolated public-module stub. No source is changed.
     const api=new URL('../src/nsc-gen.mjs',import.meta.url).href;
-    const stub=`export const NSCGen={build:'nsc-gen/1.1.0',serialize:JSON.stringify,fromSource(){return {ok:false,contract:null,report:null,notices:[],error:{code:'NSC-GEN-E99',message:'Injected assessment failure.'},bibssDiagnostics:[]}}};`;
+    const stub=`export const NSCGen={build:'nsc-gen/1.2.0',serialize:JSON.stringify,fromSource(){return {ok:false,contract:null,report:null,notices:[],error:{code:'NSC-GEN-E99',message:'Injected assessment failure.'},bibssDiagnostics:[]}}};`;
     const loader=`export async function load(url,context,next){return url===${JSON.stringify(api)}?{format:'module',shortCircuit:true,source:${JSON.stringify(stub)}}:next(url,context);}`;
     const failure=run(fixed([input]),['--no-warnings','--experimental-loader','data:text/javascript,'+encodeURIComponent(loader)]);
     assert(failure.status===3 && failure.stdout==='' && /^NSC-GEN-E99\s/m.test(failure.stderr),'FR-82: an E99 library result exits 3');
