@@ -32,6 +32,21 @@ export default function main(argv) {
       } else if (arg === '--generated-at') {
         if (i + 1 >= args.length) throw new UsageError(`Option ${arg} requires a value`);
         generatedAt = args[++i];
+      } else if (arg === '--entities') {
+        // FR-81: a JSON file holding the entity declarations (§6.2).
+        if (i + 1 >= args.length) throw new UsageError(`Option ${arg} requires a value`);
+        const path = args[++i];
+        let text;
+        try {
+          text = readFileSync(path, 'utf8');
+        } catch {
+          throw new UsageError(`Cannot read file: ${path}`);
+        }
+        try {
+          options.entities = JSON.parse(text);
+        } catch {
+          throw new UsageError(`Not JSON: ${path}`);
+        }
       } else if (Object.hasOwn(VALUE_OPTIONS, arg)) {
         if (i + 1 >= args.length) throw new UsageError(`Option ${arg} requires a value`);
         options[VALUE_OPTIONS[arg]] = args[++i];

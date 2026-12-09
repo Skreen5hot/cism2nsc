@@ -9,6 +9,7 @@ const systemInput = $('system-input');
 const contractIdInput = $('contract-id-input');
 const entityNameInput = $('entity-name-input');
 const decidedByInput = $('decided-by-input');
+const entitiesInput = $('entities-input');
 const generateButton = $('generate-button');
 const verdictEl = $('verdict');
 const summaryEl = $('summary');
@@ -54,6 +55,10 @@ function buildOptions() {
   if (contractIdInput.value !== '') opts.contractId = contractIdInput.value;
   if (entityNameInput.value !== '') opts.entityName = entityNameInput.value;
   if (decidedByInput.value !== '') opts.decidedBy = decidedByInput.value;
+  // FR-73: JSON is passed parsed; text that is not JSON is passed as it is, and the library refuses it (E02).
+  if (entitiesInput.value.trim() !== '') {
+    try { opts.entities = JSON.parse(entitiesInput.value); } catch { opts.entities = entitiesInput.value; }
+  }
   const k = keySelect.value;
   if (k && k !== 'none') opts.key = k;
   const r = recordSetSelect.value;
@@ -89,7 +94,7 @@ function render(result) {
     const table = document.createElement('table');
     const thead = document.createElement('thead');
     const htr = document.createElement('tr');
-    for (const h of ['name', 'kind', 'max', 'locator', 'present', 'multi-line']) {
+    for (const h of ['entity', 'name', 'kind', 'max', 'locator', 'present', 'multi-line']) {
       const th = document.createElement('th');
       th.textContent = h;
       htr.appendChild(th);
@@ -214,13 +219,18 @@ sourceFile.addEventListener('change', async () => {
   currentName = file.name;
   try { currentText = new TextDecoder('utf-8').decode(bytes); } catch { currentText = ''; }
   sourceInput.value = currentText;
+  entitiesInput.value = '';
   resetSelects();
   generate();
 });
 
+// FR-72: jira-users.json comes with its declarations, so the button shows Annex C.
+const FIXTURE_ENTITIES = { 'jira-users.json': 'jira-users.entities.json' };
+
 async function loadFixture(name) {
   resetSelects();
-  const path = 'test/fixtures/' + name;
+  entitiesInput.value = '';
+  let path = 'test/fixtures/' + name;
   try {
     const resp = await fetch(path);
     if (!resp.ok) throw new Error(resp.statusText);
@@ -229,6 +239,12 @@ async function loadFixture(name) {
     currentName = name;
     currentText = new TextDecoder('utf-8').decode(bytes);
     sourceInput.value = currentText;
+    if (FIXTURE_ENTITIES[name]) {
+      path = 'test/fixtures/' + FIXTURE_ENTITIES[name];
+      const decl = await fetch(path);
+      if (!decl.ok) throw new Error(decl.statusText);
+      entitiesInput.value = await decl.text();
+    }
     generate();
   } catch {
     verdictEl.textContent = '';

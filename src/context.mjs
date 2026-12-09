@@ -1,4 +1,4 @@
-// src/context.mjs -- module context (FR-2, FR-3, FR-4, FR-34 admission, §4 defaults).
+// src/context.mjs -- module context (FR-2, FR-3, FR-4, FR-90, FR-34 admission, §4 defaults).
 import { isWellFormed } from './ids.mjs';
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -63,6 +63,51 @@ function e01(message) {
   return { code: 'NSC-GEN-E01', message };
 }
 
+const ENTITY_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const DECLARATION_MEMBERS = new Set(['id', 'key', 'paths', 'name']);
+
+// FR-90. Returns a fresh array of fresh declarations, or an error message.
+function readEntities(value) {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return { message: 'context.entities must be an array' };
+  const out = [];
+  const ids = new Set();
+  const length = value.length;
+  for (let i = 0; i < length; i++) {
+    const slot = readOwn(value, String(i));
+    if (!slot.has || slot.accessor) return { message: 'context.entities must hold a declaration at every position' };
+    const d = slot.value;
+    if (!isPlainObject(d)) return { message: 'each entity declaration must be a plain object' };
+    for (const k of Reflect.ownKeys(d)) {
+      if (typeof k !== 'string' || !DECLARATION_MEMBERS.has(k)) return { message: 'an entity declaration has a member other than id, key, paths and name' };
+    }
+    const decl = {};
+    for (const k of DECLARATION_MEMBERS) {
+      const r = readOwn(d, k);
+      if (r.accessor) return { message: 'entity declaration members must be data properties' };
+      if (r.has) decl[k] = r.value;
+    }
+    if (typeof decl.id !== 'string' || !ENTITY_ID.test(decl.id)) return { message: 'an entity declaration id must match ^[A-Za-z][A-Za-z0-9_-]*$' };
+    if (ids.has(decl.id)) return { message: 'two entity declarations have the same id' };
+    ids.add(decl.id);
+    // The key may hold any characters: FR-93 decides whether it is usable (E11).
+    if (typeof decl.key !== 'string' || decl.key.length === 0) return { message: 'an entity declaration key must be a non-empty string' };
+    if ('name' in decl && !isNonEmptyString(decl.name)) return { message: 'an entity declaration name must be a non-empty well-formed string' };
+    const paths = decl.paths;
+    if (!Array.isArray(paths) || Object.getPrototypeOf(paths) !== Array.prototype || paths.length === 0) return { message: 'an entity declaration needs a non-empty array of paths' };
+    const list = [];
+    for (let j = 0; j < paths.length; j++) {
+      const r = readOwn(paths, String(j));
+      if (!r.has || r.accessor || !isNonEmptyString(r.value)) return { message: 'each path must be a non-empty well-formed string' };
+      if (list.includes(r.value)) return { message: 'a declaration lists the same path twice' };
+      list.push(r.value);
+    }
+    const fresh = { id: decl.id, key: decl.key, paths: list };
+    if ('name' in decl) fresh.name = decl.name;
+    out.push(fresh);
+  }
+  return { entities: out };
+}
+
 export function resolveContext(context) {
   try {
     if (!isPlainObject(context)) return e02('context must be a plain object');
@@ -88,6 +133,15 @@ export function resolveContext(context) {
       return e02('context.contractId must match the stableId pattern');
     }
 
+    let entities = [];
+    const ent = readOwn(context, 'entities');
+    if (ent.accessor) return e02('context.entities must be a data property');
+    if (ent.has) {
+      const r = readEntities(ent.value);
+      if (r.message) return e02(r.message);
+      entities = r.entities;
+    }
+
     return {
       ctx: {
         name: values.name,
@@ -99,6 +153,7 @@ export function resolveContext(context) {
         recordSet: 'recordSet' in values ? values.recordSet : null,
         key: 'key' in values ? values.key : null,
         decidedBy: 'decidedBy' in values ? values.decidedBy : 'caller',
+        entities,
       },
     };
   } catch {

@@ -11,6 +11,7 @@ label { display: block; margin-top: 0.5rem; font-weight: 600; }
 input, textarea, select, button { font: inherit; box-sizing: border-box; }
 input[type=text], select, textarea { width: 100%; padding: 0.25rem; }
 textarea { height: 10rem; font-family: ui-monospace, monospace; }
+#entities-input { height: 4rem; }
 .hint { color: #555; font-size: 0.85rem; margin: 0.15rem 0 0.25rem; }
 button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
 #verdict[data-verdict=ready] { color: #0a6; font-weight: 700; }
@@ -39,6 +40,7 @@ button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
 <div class="row">
 <button type="button" data-fixture="teams.csv">Load teams.csv</button>
 <button type="button" data-fixture="jira-search.json">Load jira-search.json</button>
+<button type="button" data-fixture="jira-users.json">Load jira-users.json</button>
 </div>
 
 <div class="row">
@@ -75,6 +77,12 @@ button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
 <label for="key-select">Key</label>
 <select id="key-select" aria-describedby="key-select-hint"><option value="none">none</option></select>
 <p class="hint" id="key-select-hint">The field that uniquely identifies each record. none keeps the identity provisional. A field missing or empty in any record is refused (E07).</p>
+</div>
+
+<div class="row">
+<label for="entities-input">Entities</label>
+<textarea id="entities-input" placeholder='e.g. [{"id": "user", "key": "accountId", "paths": ["#/issues/[]/fields/assignee"]}]' aria-describedby="entities-input-hint"></textarea>
+<p class="hint" id="entities-input-hint">Optional, JSON. Nested objects to make entities of their own: an id, the key member, and the paths, written as node ids like those in the notices. Several paths may share one entity. Empty means none.</p>
 </div>
 
 <div class="row hidden" id="record-set-field">

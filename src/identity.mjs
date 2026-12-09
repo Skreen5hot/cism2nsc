@@ -1,4 +1,4 @@
-// src/identity.mjs -- FR-40, FR-41, FR-42, FR-43.
+// src/identity.mjs -- FR-40, FR-41, FR-42, FR-43, FR-45.
 // Pure function; never throws, never mutates its input.
 
 function defaultComponentIndex(attributes) {
@@ -49,6 +49,7 @@ export function applyIdentity(mapped, sampleSize, ctx) {
 
   if (!cardinality || cardinality.max !== 1) return e07(`key ${JSON.stringify(key)} does not have max 1`);
   if (value.kind === 'object') return e07(`key ${JSON.stringify(key)} is of kind object`);
+  if (value.kind === 'reference') return e07(`key ${JSON.stringify(key)} is a reference to a declared entity (FR-45)`);
   if (edgeOccurrences[idx] !== sampleSize) return e07(`key ${JSON.stringify(key)} is not present in every sampled record`);
   if (nullCounts[idx] !== 0) return e07(`key ${JSON.stringify(key)} has null values`);
 

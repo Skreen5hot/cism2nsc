@@ -20,7 +20,8 @@ function classify(node) {
   return 'union';
 }
 
-export function mapAttributes(recordNode, format, sampleSize, csv) {
+export function mapAttributes(recordNode, format, sampleSize, csv, references) {
+  const refs = references instanceof Map ? references : null;
   if (format === 'csv') {
     const rp = recordNode && Array.isArray(recordNode.properties) ? recordNode.properties : [];
     for (const e of rp) {
@@ -57,6 +58,16 @@ export function mapAttributes(recordNode, format, sampleSize, csv) {
       const target = edge && edge.target;
       const edgeOcc = edge && edge.occurrences;
       const nodeId = (target && target.id) || '';
+
+      // FR-94: a declared object is replaced, in place, by its reference attribute.
+      if (refs && refs.has(nodeId)) {
+        const ref = structuredClone(refs.get(nodeId));
+        attributes.push(ref);
+        sourceNodes.push(nodeId);
+        edgeOccurrences.push(ref.evidence.occurrences);
+        nullCounts.push(0);
+        continue;
+      }
 
       if (format === 'csv' && atRecord && csvOmit.has(name)) {
         n10.push(nodeId);

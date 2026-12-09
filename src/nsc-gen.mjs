@@ -2,6 +2,7 @@ import { writeNodeId } from './ids.mjs';
 import { resolveContext, checkCism, sourceFormat } from './context.mjs';
 import { selectRecordSet } from './record-set.mjs';
 import { mapAttributes } from './mapping.mjs';
+import { planEntities, mapEntities } from './entities.mjs';
 import { applyIdentity } from './identity.mjs';
 import { assembleContract } from './assemble.mjs';
 import { NSCValidator } from '../vendor/nsc-validator/src/nsc-validator.mjs';
@@ -9,7 +10,7 @@ import { canonicalize } from '../vendor/nsc-validator/src/jcs.mjs';
 import { sha256Hex } from '../vendor/nsc-validator/vendor/sha256.mjs';
 import { BIBSS } from '../vendor/bibss/src/bibss.mjs';
 
-const BUILD = 'nsc-gen/1.0.0';
+const BUILD = 'nsc-gen/1.1.0';
 
 function toMessage(value) {
   if (typeof value === 'string') return value;
@@ -19,6 +20,30 @@ function toMessage(value) {
   } catch {
     return '';
   }
+}
+
+// FR-63: one notice per code. With declared entities a code can arise twice (record and declared
+// objects); its items are merged and put in CISM order.
+function mergeNotices(notices, cism) {
+  const order = new Map();
+  (function walk(n) {
+    if (!n || typeof n !== 'object') return;
+    if (typeof n.id === 'string' && !order.has(n.id)) order.set(n.id, order.size);
+    if (Array.isArray(n.properties)) for (const e of n.properties) walk(e && e.target);
+    if (n.itemType) walk(n.itemType);
+  })(cism && cism.root);
+  const byCode = new Map();
+  for (const n of notices) {
+    const prev = byCode.get(n.code);
+    if (!prev) { byCode.set(n.code, { ...n, items: Array.isArray(n.items) ? n.items.slice() : undefined }); continue; }
+    for (const id of n.items || []) if (!prev.items.includes(id)) prev.items.push(id);
+  }
+  const rank = (id) => (order.has(id) ? order.get(id) : Number.MAX_SAFE_INTEGER);
+  return [...byCode.values()].map((n) => {
+    const out = { code: n.code, message: n.message };
+    if (n.items) out.items = n.items.sort((a, b) => rank(a) - rank(b));
+    return out;
+  });
 }
 
 function orderNotices(notices) {
@@ -101,8 +126,17 @@ function runGenerate(cism, context) {
     });
   }
 
+  // FR-9: declared entities (E10, E12, E11, E13) before the record entity is mapped.
+  let declared = null;
+  if (ctx.entities.length > 0) {
+    const plans = planEntities(cism, rs, ctx, format);
+    if (plans.error) return refusal(plans.error.code, plans.error.message, notices);
+    declared = mapEntities(plans, rs, ctx);
+    if (declared.error) return refusal(declared.error.code, declared.error.message, notices);
+  }
+
   const csv = format === 'csv' ? cism.csv : null;
-  const mapped = mapAttributes(rs.node, format, rs.sampleSize, csv);
+  const mapped = mapAttributes(rs.node, format, rs.sampleSize, csv, declared ? declared.references : undefined);
   if (!mapped || typeof mapped !== 'object') {
     return refusal('NSC-GEN-E05', 'mapping returned no result', notices);
   }
@@ -131,6 +165,7 @@ function runGenerate(cism, context) {
     identity: identityResult.identity,
     attributes: identityResult.attributes,
     decisions: identityResult.decisions,
+    declared,
     build: BUILD,
   });
   if (Array.isArray(assembled.notices)) {
@@ -157,7 +192,7 @@ function runGenerate(cism, context) {
     );
   }
 
-  return success(contract, report, notices);
+  return success(contract, report, declared ? mergeNotices(notices, cism) : notices);
 }
 
 function generate(cism, context) {

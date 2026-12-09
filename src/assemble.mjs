@@ -2,6 +2,7 @@ import { encodeId, writeNodeId } from './ids.mjs';
 
 export function assembleContract(parts) {
   const { ctx, format, cism, recordSet, mapped, identity, attributes, decisions, build } = parts;
+  const declared = parts.declared || null;   // FR-94 to FR-98; null when nothing is declared
   const isCsv = format === 'csv';
   const entityName = ctx.entityName ?? (isCsv ? 'row' : 'record');
   const recordNodeId = recordSet.node.id;
@@ -43,10 +44,12 @@ export function assembleContract(parts) {
     attributes
   };
 
-  const toEmit = new Set([...recordSet.envelope, ...mapped.omitted]);
+  const toEmit = new Set([...recordSet.envelope, ...mapped.omitted, ...(declared ? declared.omitted : [])]);
   const omittedWritten = [];
+  const order = new Map();
   const walk = (node) => {
     if (!node) return;
+    if (typeof node.id === 'string' && !order.has(node.id)) order.set(node.id, order.size);
     if (toEmit.has(node.id)) {
       omittedWritten.push(writeNodeId(node.id));
       toEmit.delete(node.id);
@@ -58,7 +61,10 @@ export function assembleContract(parts) {
   };
   walk(cism.root);
 
-  const multiline = mapped.multiline.map((m) => ({ node: writeNodeId(m.node), count: m.count }));
+  const rank = (id) => (order.has(id) ? order.get(id) : Number.MAX_SAFE_INTEGER);
+  const multiline = [...mapped.multiline, ...(declared ? declared.multiline : [])]
+    .sort((a, b) => rank(a.node) - rank(b.node))
+    .map((m) => ({ node: writeNodeId(m.node), count: m.count }));
 
   let sampling;
   if (cism.sampling.applied) {
@@ -92,8 +98,9 @@ export function assembleContract(parts) {
     generatorVersion: build,
     generatedAt: ctx.generatedAt
   };
-  if (decisions && decisions.length > 0) {
-    provenance.decisions = decisions;
+  const allDecisions = [...(decisions || []), ...(declared ? declared.decisions : [])];   // FR-43, then FR-46
+  if (allDecisions.length > 0) {
+    provenance.decisions = allDecisions;
   }
 
   const contract = {
@@ -105,8 +112,8 @@ export function assembleContract(parts) {
       extractKind: isCsv ? 'csv' : 'json',
       artifacts: [artifact]
     },
-    collections: [collection],
-    entities: [entity]
+    collections: [collection, ...(declared ? declared.collections : [])],
+    entities: [entity, ...(declared ? declared.entities : [])]
   };
 
   if (isCsv) {
@@ -120,7 +127,7 @@ export function assembleContract(parts) {
   contract.validation = {
     failOnUnknownEntity: true,
     failOnUnknownAttribute: false,
-    failOnUnresolvedReference: true,
+    failOnUnresolvedReference: !(declared && declared.entities.length > 0),   // G12, FR-98
     accounting: {
       inputUnit: isCsv ? 'row' : 'record',
       requireCompleteAccounting: true,
@@ -132,5 +139,9 @@ export function assembleContract(parts) {
   contract.provenance = provenance;
   contract.extensions = { 'nsc-gen:generation': extension };
 
+  if (declared) {
+    notices.push(...declared.notices);
+    notices.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));   // FR-63
+  }
   return { contract, notices };
 }
