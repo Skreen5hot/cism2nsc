@@ -2,7 +2,7 @@
 
 Dec 9, 2026 · @Aaron Damiano
 
-**Status:** Accepted for build by the architect, 2026-12-09. Final once the architect accepts the build. Decisions G1 to G7 ratified by the architect on 2026-12-02; G8 decided on 2026-12-08; G9 to G14 decided on 2026-12-09. It pins NSC decisions D21, D22 and D23 (see "Reference" below). **Edition:** build edition, prepared for an IntegratedAgent build loop. **Q1 resolved** by the architect on 2026-12-02: the contract records the CSV dialect (FR-34). **Repository:** `Skreen5hot/cism2nsc`.
+**Status:** Final, 2026-12-10. The architect accepted the build on 2026-12-10 at commit `effddf09cedcc9992aab2a0d661fbd261ed5eb8b` (`effddf0`, the null-objects and multiline-attribute build). Spec accepted for build on 2026-12-09. Decisions G1 to G7 ratified by the architect on 2026-12-02; G8 decided on 2026-12-08; G9 to G14 decided on 2026-12-09. It pins NSC decisions D21, D22 and D23 (see "Reference" below). **Edition:** build edition, prepared for an IntegratedAgent build loop. **Q1 resolved** by the architect on 2026-12-02: the contract records the CSV dialect (FR-34). **Repository:** `Skreen5hot/cism2nsc`.
 
 NSC-GEN turns a BIBSS structural model (CISM) into a Normalized Source Contract that is valid and ready for execution, with no human input required. It does not change BIBSS, the NSC validator or SchemaAlignment.
 
@@ -611,6 +611,7 @@ G1 to G7 were ratified on 2026-12-02. G8 was decided on 2026-12-08. G9 to G14 we
 - **Declared keys need clean evidence.** A declaration is refused when its key is missing or `null` in any object that is not `null` (`E11`), or when the input was sampled (`E12`). An unassigned issue, whose `assignee` is `null`, is allowed (G13).
 - **Lists of objects and nested declarations.** `fields.components[*]` cannot be declared, nor a lead inside a declared project (`E10`). Both are the next slice (§14).
 - **A key's empty string.** A CISM cannot show that a key is sometimes `""`. When a run meets one, the key's absence action `error` applies to that object.
+- **The working app's multi-line column for an attribute drawn from two nodes.** FR-76 does not say what this column shows when a declared entity's attribute comes from two nodes, and the app leaves the cell empty. The contract is right: it has one `multiline` entry for each node (FR-52). Recorded by the architect on 2026-12-10 for the next edition, which should show the sum for each attribute. For example, User's `displayName` in `docs/examples/v0.4.1/` should show 3.
 
 ## 14. Out of scope and later work
 
