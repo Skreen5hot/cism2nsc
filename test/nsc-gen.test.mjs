@@ -209,7 +209,7 @@ if(existsSync(fileURLToPath(SRC))) {
   // passes no option. Observed in an isolated child, through the documented NSCValidator export; no file is changed.
   {
     const vendor=new URL('../vendor/nsc-validator/src/nsc-validator.mjs',import.meta.url).href;
-    const recorder=`import {NSCValidator as original} from ${JSON.stringify(vendor+'?original')}; globalThis.__calls=[]; export const NSCValidator={...original,validate(value,options){globalThis.__calls.push(options===undefined?'none':options);return original.validate(value,options);}};`;
+    const recorder=`import {NSCValidator as original} from ${JSON.stringify(vendor+'?original')}; globalThis.__calls=[]; export const NSCValidator={...original,validate(value,options){globalThis.__calls.push(options===undefined?'none':structuredClone(options));return original.validate(value,options);}};`;
     const loader=`export async function load(url,context,next){if(url===${JSON.stringify(vendor)})return {format:'module',shortCircuit:true,source:${JSON.stringify(recorder)}};return next(url,context);}`;
     const observe=(text,options)=>{
       const script=`import {NSCGen} from ${JSON.stringify(SRC.href)};const r=NSCGen.fromSource(${JSON.stringify(text)},${JSON.stringify({generatedAt:AT,...options})});console.log(JSON.stringify({ok:r.ok,calls:globalThis.__calls}));`;
