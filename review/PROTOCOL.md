@@ -210,12 +210,17 @@ it could not compare against the earlier version.
 **A finding** in a `review-findings` message has:
 
 - an **id**, unique within the thread. An id is two to five capital letters, a hyphen and two digits, such as
-  `EG-01`. A finding is declared in one of two ways:
-  - in a heading or bullet with its severity, such as `### EG-01 (required)`;
-  - in a bold line `**EG-01 — title**`, under a heading that names the severity.
+  `EG-01`. A finding is declared at the start of a line, in one of two ways:
+  - **A heading or bullet.** The line starts with two to six `#`, or with a bullet `-` or `*`, which may be indented.
+    Then come white space, the id, which may be in bold, and the severity in lower case and in parentheses. Examples:
+    `### EG-01 (required)`, `- EG-02 (advisory)`, `- **EG-03** (required)`.
+  - **A bold line.** The whole line is `**EG-04 — title**`, with an em dash, an en dash or a hyphen after the id. Its
+    severity comes from the nearest heading above it, which must name `required` or `advisory`. A later subheading
+    that names neither leaves the finding with no severity, and the mailbox then holds the thread for manual review.
 
-  The mailbox tool reads no other form. A malformed id can cause it to miss a finding, or to hold the thread for
-  manual review;
+  The mailbox tool reads no other form. A malformed id, or any other form, can cause it to miss a finding or to hold
+  the thread for manual review. Examples of other forms are `# EG-01 (required)`, `+ EG-01 (required)` and
+  `- EG-01 (Required)`;
 - a **severity**: `required` (the work cannot be accepted without it) or `advisory` (the builder may decline, with
   a reason);
 - the **finding**, and where possible the evidence: a file, a line, a command and its output.
