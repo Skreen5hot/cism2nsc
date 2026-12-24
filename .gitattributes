@@ -2,3 +2,4 @@
 vendor/** -text
 test/fixtures/** -text
 communications/** -text
+review/** -text

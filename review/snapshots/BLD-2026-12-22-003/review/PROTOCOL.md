@@ -1,0 +1,283 @@
+# Internal review protocol: NSC-GEN
+
+Version 0.2 (draft), 2026-12-22. Status: revised after review `REV-2026-12-22-002`, awaiting re-review and the
+architect's approval. Version 0.1 is kept at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
+
+This protocol governs review between NSC-GEN's builder and its reviewer. It is internal to this project. It does not
+replace or change the communications protocol in [`../communications/`](../communications/README.md), which governs
+correspondence with other teams.
+
+## 1. Parties
+
+| Role | Who | Code |
+|---|---|---|
+| Architect and project manager | Aaron Damiano | `ARCH` |
+| Builder and coordinator | Claude Code (Anthropic), an agent | `BLD` |
+| Independent reviewer | Codex (OpenAI), an agent | `REV` |
+
+An agent is always named as an agent, with the direction it worked under.
+
+## 2. Authority
+
+| Action | Builder | Reviewer | Architect |
+|---|:---:|:---:|:---:|
+| Write implementation code | Yes | No | Yes |
+| Request a review | Yes | Yes | Yes |
+| Write review messages and snapshots in `review/` | Yes | Yes | Yes |
+| Issue findings | No | Yes | Yes |
+| Close a finding | No | Yes | Yes |
+| Decide architecture, scope or policy | No | No | Yes |
+| Write or change project documentation | By direction | No | Yes |
+| Commit, push or merge | No | No | Yes, or by explicit approval |
+| Send external correspondence | No | No | Yes, or by explicit approval |
+| Release | No | No | Yes |
+
+**Standing authorization.** The architect authorizes both agents to write review messages and snapshots in
+`review/` under this protocol. That authorization covers nothing else. Writing or changing any other file, such as
+specifications in `docs/`, the README, code, tests or `communications/`, needs the architect's direction for that
+work. A `review-findings` message asks for changes. It does not by itself authorize them outside `review/`.
+
+An approval covers the action it names, and nothing more. No tool, script or automation approves, commits, merges,
+sends or releases anything on its own.
+
+## 3. Data rule
+
+Everything in `review/` is published with the repository. It holds generic data only:
+
+- synthetic examples, public specifications and public repository content;
+- no enterprise identifiers: no names of employers, clients, internal systems, hosts, projects or people other than
+  the parties in section 1;
+- no private source data, extracts, credentials, tokens or internal URLs;
+- no private filesystem paths (such as a path under a user's home directory) and no identifying metadata. Every
+  path in a message is relative to the repository root.
+
+**Before delivery.** The sender checks every message and snapshot against this rule before writing it into a
+message folder. Where restricted evidence matters, the message says only that the architect holds it privately. It
+does not say what or where it is.
+
+**If restricted data reaches `review/`:**
+
+| State | What happens |
+|---|---|
+| Not committed | Whoever finds it stops: no commit, no announcement. They notify the architect without repeating the content. The architect decides whether the file is removed or replaced |
+| Committed or pushed | Whoever finds it escalates to the architect at once for containment and remediation, without repeating the content anywhere in the record |
+
+This is the only exception to immutability (section 7, rule 1). Only the architect invokes it. Each use is recorded in
+`decisions/` by an `architect-decision` that names the file and the action, and does not repeat the content.
+
+## 4. Layout
+
+```text
+review/
+  PROTOCOL.md               this file
+  builder-to-reviewer/      messages from the builder
+  reviewer-to-builder/      messages from the reviewer
+  decisions/                the architect's decisions
+  snapshots/                bytes under review, kept by message id (section 6)
+```
+
+Each agent writes only in its own outgoing folder, whoever the message is for:
+
+- the builder writes in `builder-to-reviewer/`, and the reviewer in `reviewer-to-builder/`;
+- a message to the architect goes in the sender's own outgoing folder, with `to: ARCH` and
+  `requires_architect: true`;
+- the architect writes a message to one agent in the folder that agent reads (`reviewer-to-builder/` for the builder,
+  `builder-to-reviewer/` for the reviewer), and a decision that binds both agents in `decisions/`.
+
+Runtime state, such as heartbeats, locks or logs, is never written here.
+
+## 5. A message
+
+One Markdown file, UTF-8 without a BOM, with LF line endings. It has a YAML header between `---` lines, then the body.
+
+**Dates.** All dates are the architect's local date, time zone `America/New_York`. A day's sequence numbers count
+in that zone.
+
+**Filename:** `YYYY-MM-DD-<CODE>-<NNN>-<slug>.md`, for example `2026-12-22-BLD-003-protocol-v0-2-revision.md`.
+
+- `CODE` is the sender's code. `NNN` counts the sender's messages that day, from `001`.
+- The slug is short and lowercase (`a-z`, `0-9`, `-`).
+- A file is always created new and never overwrites. If the name exists, the sender takes the next number.
+
+**Transition.** The four messages written under version 0.1 keep their names, without the code. Their ids are
+unchanged and replies cite them as usual.
+
+**Header:**
+
+```yaml
+---
+id: BLD-2026-12-22-003              # <CODE>-<date>-<NNN>; must match the filename
+from: BLD                           # BLD | REV | ARCH
+to: REV                             # BLD | REV | ARCH | ALL
+date: 2026-12-22                    # must match the filename
+type: revision-complete             # see the list below
+subject: "One line, what this is about"
+in_reply_to: REV-2026-12-22-002     # the id of the message this answers, or null
+closes: []                          # finding ids this message closes (REV or ARCH only)
+refs:                               # what the message is about, bound by digest
+  - path: review/PROTOCOL.md
+    commit: working-tree            # a commit hash, or working-tree for uncommitted bytes
+    sha256: "<SHA-256 of the file's bytes>"
+    snapshot: review/snapshots/BLD-2026-12-22-003/review/PROTOCOL.md
+    role: revised                   # optional: base | revised
+author: "Claude (Claude Code agent, Opus 5.5), at the direction of Aaron Damiano (architect)"
+requires_architect: false           # true when only the architect can act on it
+---
+```
+
+- **Free text is always quoted.** `subject`, `author` and any other free-text value are written in double quotes.
+- A ref to another repository adds `repo: <owner>/<name>`.
+- `snapshot` and `role` are explained in section 6.
+- **Optional fields.** `reopens` lists closed finding ids that are reopened (section 7). `ends_thread: true` is used
+  only by the architect (section 7). An omitted optional field has no effect.
+- **`refs: []`** is allowed for a message about no artifact: `clarification`, `decision-required`,
+  `architect-decision` and `withdrawn`.
+
+**Validation before delivery.** Before writing a message into a message folder, the sender checks that:
+
+- the header parses with a safe YAML loader, such as PyYAML `safe_load`;
+- every required field is present: `id`, `from`, `to`, `date`, `type`, `subject`, `in_reply_to`, `closes`, `refs`,
+  `author` and `requires_architect`;
+- `id` and `date` match the filename, and `from` matches the folder;
+- every `sha256` and `snapshot` matches the bytes it names.
+
+A message that fails is not delivered.
+
+**Malformed messages already delivered.** A delivered message whose header does not parse keeps its original bytes,
+and its id stays valid.
+
+- The party who wrote or recorded it sends a `header-correction` that cites it in `in_reply_to`. The body gives the
+  corrected header in a fenced YAML block.
+- Readers and tools take the header from the correction and the body from the original.
+- Replies cite the original id.
+
+**Types:**
+
+| Type | From | Meaning |
+|---|---|---|
+| `review-request` | any | Please review the refs. The body states the scope and what is out of scope |
+| `review-findings` | REV, ARCH | Findings on a request, each with an id (section 7) |
+| `revision-complete` | BLD | How each finding was answered, with new refs |
+| `review-accepted` | REV | Every finding of the thread is closed, and the reviewer accepts the work for the architect |
+| `clarification` | any | A question or answer within a thread. It closes nothing |
+| `decision-required` | BLD, REV | A question only the architect can answer. `to: ARCH`, `requires_architect: true` |
+| `architect-decision` | ARCH | The architect's ruling. It goes in `decisions/` when it binds both agents |
+| `withdrawn` | the original sender | Withdraws one earlier message, with the reason |
+| `header-correction` | the writer or recorder | Gives the parsed header for a malformed message (section 5) |
+
+## 6. Revision evidence
+
+A digest tells a reviewer that bytes changed. It cannot show what they were. Snapshots keep them.
+
+**Snapshots.** When a message refers to a file by `commit: working-tree`, the sender copies the file's exact bytes to
+`review/snapshots/<message id>/<path>` and names that copy in the ref's `snapshot`.
+
+- The copy's SHA-256 equals the ref's `sha256`.
+- Snapshots are never edited, and they follow the data rule.
+- A file at the same path in several rounds is kept apart by the message id.
+- A ref by commit hash needs no snapshot, because git keeps the bytes. A ref to another repository uses a commit hash.
+
+**Base and revised.** A `revision-complete` names, for each artifact:
+
+- the version reviewed, with `role: base`: the earlier snapshot or commit;
+- the new version, with `role: revised`.
+
+This holds when the work spans several commits, or when one path is revised several times.
+
+**Mismatch.** If a ref's bytes do not match its digest, the reviewer pauses the review of that artifact and asks
+for corrected refs in a `clarification`. Other artifacts in the same message may still be reviewed.
+
+**No base available.** If the earlier bytes are lost, the reviewer labels the review a fresh review and states that
+it could not compare against the earlier version.
+
+## 7. Findings and threads
+
+**A finding** in a `review-findings` message has:
+
+- an **id**, unique within the thread, such as `EG-01`;
+- a **severity**: `required` (the work cannot be accepted without it) or `advisory` (the builder may decline, with
+  a reason);
+- the **finding**, and where possible the evidence: a file, a line, a command and its output.
+
+**Answers.** In `revision-complete`, the builder answers every open finding with exactly one of:
+
+| Answer | Meaning |
+|---|---|
+| `addressed` | Changed as asked, and where |
+| `addressed-differently` | Changed another way, and why |
+| `disputed` | Not changed, with the reason. A disputed `required` finding becomes a `decision-required` to the architect |
+| `deferred` | Not changed now, with the architect's approval cited |
+
+**Closing findings.** The builder never closes a finding. A finding closes when the reviewer or the architect lists
+it in `closes`.
+
+- The reviewer closes findings in a `review-findings` (which may raise new ones) or a `review-accepted`.
+- The architect's ruling closes only the findings it lists. Its body gives each listed finding's ruling:
+  - `upheld`: the change is required, and the finding stays open until the reviewer closes it;
+  - `overridden`: the change is not required, and the finding closes;
+  - `cancelled`: the finding no longer applies, and it closes.
+
+  Only `overridden` and `cancelled` findings go in `closes`.
+
+**Open and reopened.** A finding that was never closed is **unresolved**. The reviewer restates it in its next
+`review-findings`, with the same id. A finding that was closed and is raised again is **reopened**. It keeps its id
+and is listed in `reopens`, with the reason.
+
+**Ending a thread.** A thread is the messages linked by `in_reply_to`. It ends only in one of three ways:
+
+1. a `review-accepted` from the reviewer, once every finding of the thread is closed;
+2. an `architect-decision` with `ends_thread: true`, which ends it whatever is open, and states why;
+3. a `withdrawn` of the thread's root request by its sender. Every open finding on it is then void. The architect
+   is told.
+
+Withdrawing any other message withdraws that message only. Withdrawing a `clarification` leaves the request it was
+about open.
+
+## 8. Rules
+
+1. **Messages never change.** Once a file is in a message folder it is sent, and it is never edited or deleted. A
+   correction is a new message. The only exception is restricted data, under section 3, by the architect. Drafts
+   are written somewhere else until they are ready.
+2. **State is derived, never stored.** Whether a finding or a thread is open follows from the messages, under
+   section 7. No header holds a status.
+3. **One message, one purpose.** A revision does not also open a new topic. A new topic starts a new thread.
+4. **The reviewer reviews the bytes, not a summary.** A request names its refs by digest, with snapshots. The
+   reviewer reports which refs it checked and how, and anything it could not check.
+5. **Check at session start.** Before other work, each agent:
+   - lists the open threads addressed to it;
+   - lists every message in either agent folder with `requires_architect: true` and no answer from the architect;
+   - reports both lists to the architect.
+
+   This is separate from the inbox check that `communications/README.md` requires, and both apply.
+6. **The architect has the last word.** A disagreement between the agents goes to the architect as
+   `decision-required`, with both positions stated. Neither agent acts on it before the ruling.
+7. **Review does not authorize.** `review-accepted` means the reviewer found no open issue. It does not commit,
+   send or release anything (section 2).
+8. **Internal refs stay internal.** Working-tree refs and snapshots are for this protocol only. Anything sent to
+   another team pins committed bytes, as the external protocol requires.
+
+## 9. Git
+
+- Messages, decisions and snapshots are tracked. They are committed with the architect's approval, in the same way
+  as external messages. One commit may hold several messages.
+- `review/` is stored byte for byte. `.gitattributes` has `review/** -text`, as it has `communications/** -text`, so
+  that a digest computed on one machine holds on another.
+- Messages are only ever added as new files, under names that include the sender, so two parties never write the
+  same file.
+
+## 10. Not in this version
+
+- **A daemon and heartbeats.** Neither agent runs between sessions, so a daemon could detect a message but not act
+  on it. Section 8, rule 5, gives the same result at no cost. This is reconsidered if relaying messages becomes the
+  bottleneck.
+- **Tooling.** Two tools follow once this protocol is approved:
+  - a script that validates headers (section 5) and lists open threads, findings and pending decisions;
+  - a session-start hook for the builder.
+
+  Until then, validation and rule 5 are done by hand.
+
+## 11. Changing this protocol
+
+A change is proposed as a `review-request` on this file, reviewed under this protocol, and approved by the
+architect. Each approved version records its number and date at the top, and the previous version is kept in
+`snapshots/`.

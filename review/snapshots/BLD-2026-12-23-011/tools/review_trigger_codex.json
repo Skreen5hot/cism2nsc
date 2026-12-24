@@ -1,0 +1,14 @@
+{
+  "preflight": ["codex.exe", "login", "status"],
+  "run": [
+    "codex.exe", "--ask-for-approval", "never", "exec",
+    "--cd", "{repo}", "--sandbox", "workspace-write",
+    "-c", "sandbox_workspace_write.network_access=false",
+    "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+    "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+    "-c", "web_search=\"disabled\"",
+    "--no-subagents", "--disable", "multi_agent", "--disable", "multi_agent_v2",
+    "--add-dir", "{draft_dir}",
+    "--ephemeral", "--json", "--output-last-message", "{run_dir}/last.txt", "-"
+  ]
+}
