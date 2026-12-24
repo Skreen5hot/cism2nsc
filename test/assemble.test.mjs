@@ -1,6 +1,8 @@
 // Pinned module assemble: FR-33, FR-34, FR-52, FR-53, FR-54, FR-56, FR-57, and the validation flag and decision order of FR-98 and FR-46.
 // NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): each multiline entry is { node, attribute, count } (FR-52, G14);
-// the assembler writes node by FR-57 and carries attribute, an attribute id, unchanged. The build is nsc-gen/1.2.0.
+// the assembler writes node by FR-57 and carries attribute, an attribute id, unchanged.
+// NSC-GEN v0.5 (docs/NSC-GEN-V0.5-SPEC.md): the build is nsc-gen/1.3.0 (FR-109), so the expected contracts are written
+// at it; Ctx carries references and targets (§11), which the assembler does not read (the references step follows it).
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -17,7 +19,7 @@ if(existsSync(fileURLToPath(SRC))) {
     const format=name==='teams'?'csv':'json',expected=fixture(name),cism=infer(readFileSync(new URL('./fixtures/'+name+'.'+format,import.meta.url),'utf8'));
     const node=format==='csv'?cism.root:cism.root.properties.find(e=>e.name==='issues').target.itemType;
     const attrs=structuredClone(expected.entities[0].attributes),omitted=format==='csv'?[]:['#/issues/[]/fields/resolution'];
-    return {ctx:{name:name+'.'+format,sha256:expected.source.artifacts[0].sha256,generatedAt:'2026-12-02T00:00:00Z',system:'unknown',contractId:expected.contractId,entityName:null,recordSet:null,key:null,decidedBy:'caller',entities:[]},format,cism,recordSet:{node,collectionLocator:{language:expected.collections[0].locator.language,expression:expected.collections[0].locator.expression},envelope:format==='csv'?[]:['#/startAt','#/total'],candidates:[],sampleSize:node.occurrences-node.nullCount},mapped:{attributes:attrs,sourceNodes:attrs.map(a=>a.id.slice(4).replace(/%20/g,' ')),edgeOccurrences:attrs.map(a=>a.evidence.occurrences),nullCounts:attrs.map(()=>0),omitted,multiline:format==='csv'?[{node:'#/App Codes',attribute:'att:#/App%20Codes',count:2}]:[],notices:[]},identity:structuredClone(expected.entities[0].identity),attributes:attrs,decisions:[],declared:null,build:'nsc-gen/1.2.0'};
+    return {ctx:{name:name+'.'+format,sha256:expected.source.artifacts[0].sha256,generatedAt:'2026-12-02T00:00:00Z',system:'unknown',contractId:expected.contractId,entityName:null,recordSet:null,key:null,decidedBy:'caller',entities:[],references:[],targets:[]},format,cism,recordSet:{node,collectionLocator:{language:expected.collections[0].locator.language,expression:expected.collections[0].locator.expression},envelope:format==='csv'?[]:['#/startAt','#/total'],candidates:[],sampleSize:node.occurrences-node.nullCount},mapped:{attributes:attrs,sourceNodes:attrs.map(a=>a.id.slice(4).replace(/%20/g,' ')),edgeOccurrences:attrs.map(a=>a.evidence.occurrences),nullCounts:attrs.map(()=>0),omitted,multiline:format==='csv'?[{node:'#/App Codes',attribute:'att:#/App%20Codes',count:2}]:[],notices:[]},identity:structuredClone(expected.entities[0].identity),attributes:attrs,decisions:[],declared:null,build:'nsc-gen/1.3.0'};
   };
   for(const name of ['teams','jira-search']) {
     const p=parts(name),before=canon(p),expected=fixture(name);delete expected.provenance.contractSha256;
@@ -30,7 +32,7 @@ if(existsSync(fileURLToPath(SRC))) {
   const p=parts('teams');p.ctx={...p.ctx,system:'custom',name:'other.csv',contractId:'urn:custom',entityName:'People',generatedAt:'2024-02-29T00:00:00Z'};
   const custom=run(p).contract;
   assert(custom?.source?.system==='custom' && custom?.source?.artifacts?.[0]?.name==='other.csv' && custom?.contractId==='urn:custom' && custom?.entities?.[0]?.name==='People','FR-33: explicit context values replace defaults');
-  assert(custom?.provenance?.generator==='nsc-gen' && custom?.provenance?.generatorVersion==='nsc-gen/1.2.0' && custom?.provenance?.generatedAt===p.ctx.generatedAt,'FR-54: provenance uses the caller time and the specified build');
+  assert(custom?.provenance?.generator==='nsc-gen' && custom?.provenance?.generatorVersion==='nsc-gen/1.3.0' && custom?.provenance?.generatedAt===p.ctx.generatedAt,'FR-54: provenance uses the caller time and the specified build');
   const decision={target:'/entities/0/identity',outcome:'overridden',proposed:p.identity,by:'caller',at:p.ctx.generatedAt};p.decisions=[decision];
   assert(canon(run(p).contract?.provenance?.decisions)===canon([decision]),'FR-54: provided identity decisions are retained');
   for(const source of ['detected','configured','fallback']) {
@@ -68,12 +70,12 @@ if(existsSync(fileURLToPath(SRC))) {
   const usersCism=infer(readFileSync(new URL('./fixtures/jira-users.json',import.meta.url),'utf8'));
   const usersParts=()=>{
     const node=usersCism.root.properties.find(e=>e.name==='issues').target.itemType,attrs=structuredClone(users.entities[0].attributes);
-    return {ctx:{name:'jira-users.json',sha256:users.source.artifacts[0].sha256,generatedAt:AT,system:'unknown',contractId:users.contractId,entityName:'issue',recordSet:null,key:null,decidedBy:'caller',entities:structuredClone(usersDecl)},
+    return {ctx:{name:'jira-users.json',sha256:users.source.artifacts[0].sha256,generatedAt:AT,system:'unknown',contractId:users.contractId,entityName:'issue',recordSet:null,key:null,decidedBy:'caller',entities:structuredClone(usersDecl),references:[],targets:[]},
       format:'json',cism:usersCism,recordSet:{node,collectionLocator:{language:'jsonpath',expression:'$.issues[*]'},envelope:['#/startAt','#/total'],candidates:[],sampleSize:3},
       mapped:{attributes:attrs,sourceNodes:['#/issues/[]/key','#/issues/[]/fields/summary',ASSIGNEE,REPORTER],edgeOccurrences:[3,3,3,3],nullCounts:[0,0,0,0],omitted:[],multiline:[],notices:[]},
       identity:structuredClone(users.entities[0].identity),attributes:attrs,decisions:[],
       declared:{entities:[structuredClone(users.entities[1])],collections:structuredClone(users.collections.slice(1)),references:new Map([[ASSIGNEE,structuredClone(attrs[2])],[REPORTER,structuredClone(attrs[3])]]),
-        decisions:structuredClone(users.provenance.decisions),omitted:[],multiline:[],notices:[]},build:'nsc-gen/1.2.0'};
+        decisions:structuredClone(users.provenance.decisions),omitted:[],multiline:[],notices:[]},build:'nsc-gen/1.3.0'};
   };
   const snapshot=p=>canon({...p,declared:p.declared&&{...p.declared,references:[...p.declared.references]}});
   {
@@ -91,12 +93,12 @@ if(existsSync(fileURLToPath(SRC))) {
     const su=fixture('jira-search-users'),searchDecl=JSON.parse(readFileSync(new URL('./fixtures/jira-search.entities.json',import.meta.url),'utf8'));
     const cism=infer(readFileSync(new URL('./fixtures/jira-search.json',import.meta.url),'utf8')),node=cism.root.properties.find(e=>e.name==='issues').target.itemType;
     const attrs=structuredClone(su.entities[0].attributes),I='#/issues/[]';
-    const p={ctx:{name:'jira-search.json',sha256:su.source.artifacts[0].sha256,generatedAt:AT,system:'unknown',contractId:su.contractId,entityName:null,recordSet:null,key:null,decidedBy:'caller',entities:structuredClone(searchDecl)},
+    const p={ctx:{name:'jira-search.json',sha256:su.source.artifacts[0].sha256,generatedAt:AT,system:'unknown',contractId:su.contractId,entityName:null,recordSet:null,key:null,decidedBy:'caller',entities:structuredClone(searchDecl),references:[],targets:[]},
       format:'json',cism,recordSet:{node,collectionLocator:{language:'jsonpath',expression:'$.issues[*]'},envelope:['#/startAt','#/total'],candidates:[],sampleSize:2},
       mapped:{attributes:attrs,sourceNodes:[I+'/key',I+'/fields/summary',I+'/fields/labels',ASSIGNEE,I+'/fields/components'],edgeOccurrences:[2,2,2,1,2],nullCounts:[0,0,0,0,0],omitted:[I+'/fields/resolution'],multiline:[],notices:[]},
       identity:structuredClone(su.entities[0].identity),attributes:attrs,decisions:[],
       declared:{entities:[structuredClone(su.entities[1])],collections:structuredClone(su.collections.slice(1)),references:new Map([[ASSIGNEE,structuredClone(attrs[3])]]),
-        decisions:structuredClone(su.provenance.decisions),omitted:[],multiline:[],notices:[]},build:'nsc-gen/1.2.0'};
+        decisions:structuredClone(su.provenance.decisions),omitted:[],multiline:[],notices:[]},build:'nsc-gen/1.3.0'};
     const expected=structuredClone(su);delete expected.provenance.contractSha256;
     const r=run(p);
     assert(canon(r.contract)===canon(expected),'FR-33 FR-98: jira-search.json with its declaration assembles exactly jira-search-users.contract.json');

@@ -1,9 +1,12 @@
-// Pinned acceptance test for NSC-GEN v0.4.1: T-1 to T-12 and T-15 to T-22 through NSCGen only.
-// Authoritative specification: docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595c8cf118fb7f649f5b4b2e99181b8cbe7b
-// (sha256 05fcb37be8007ecba88ef139b98dba51f7641050145d1eeba58050f6a9207c11). Written from that specification
-// alone, before the v0.4.1 build. The expected contracts in test/fixtures/ are §16, §17 and §18's Contract blocks,
-// the collision contract from §18's text, and jira-search-users.contract.json built from FR-44, FR-46, FR-90 to
-// FR-99 and §18's "An unassigned issue"; each one's contractSha256 is the digest the spec states.
+// Pinned acceptance test for NSC-GEN v0.5: T-1 to T-12 and T-15 to T-24 through NSCGen only.
+// Authoritative specification: docs/NSC-GEN-V0.5-SPEC.md at 109853972604f51d6ee6ca731bd7bdbb2b5e6722
+// (sha256 67ca6f1c7ef24a6ac41177320cd77db20d69dda8821c9f885f8bdc8f20486eb2), which makes explicit the readings of
+// FR-2, FR-57, FR-62, FR-63, FR-100, FR-103 and FR-104 left open at 73e1533. Written from that specification
+// alone, before the v0.5 build. The expected contracts in test/fixtures/ are §16, §17 and §18's Contract blocks,
+// the collision contract from §18's text, jira-search-users.contract.json from §18's "An unassigned issue", each
+// rewritten at nsc-gen/1.3.0 with only generatorVersion and contractSha256 changed (FR-109), and Annex D's (§19)
+// customers, accounts, orders and lines contracts; each one's contractSha256 is the digest the spec states.
+// v0.4.1's pinned acceptance test (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595) is kept wherever v0.5 does not change it.
 import { assert } from './_assert.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +57,17 @@ if (existsSync(fileURLToPath(SRC))) {
   const verify = r => {
     try { return NSCValidator.validate(canonicalize(contract(r))); } catch { return null; }
   };
+  // A contract with a declared reference is ready only with its targets (FR-107, NSC-VAL FR-208).
+  const verifyWith = (r, targets) => {
+    try { return NSCValidator.validate(canonicalize(contract(r)), { targets }); } catch { return null; }
+  };
+  const readyWith = (g, r, targets, label) => {
+    check(g, 'FR-60', r?.ok === true && r.error === null && r.contract != null &&
+      r.report?.valid === true && r.report?.readiness?.status === 'ready', `${label}: returned ready result`);
+    const report = verifyWith(r, targets);
+    check(g, 'FR-60 FR-107', report?.valid === true && report?.readiness?.status === 'ready',
+      `${label}: independently validated ready contract, with its targets`);
+  };
   const ready = (g, r, label) => {
     check(g, 'FR-60', r?.ok === true && r.error === null && r.contract != null &&
       r.report?.valid === true && r.report?.readiness?.status === 'ready', `${label}: returned ready result`);
@@ -97,8 +111,8 @@ if (existsSync(fileURLToPath(SRC))) {
   };
   const t1 = annex(1, teams, 'teams.csv', [notice('08', ['#/App Codes'])],
     'FR-10 FR-20 FR-21 FR-22 FR-23 FR-24 FR-25 FR-27 FR-28 FR-29 FR-30 FR-32 FR-33 FR-34');
-  check(1, 'FR-54 FR-99', NSCGen.build === 'nsc-gen/1.2.0', 'build identifier');
-  eq(1, 'FR-54 FR-99', contract(t1)?.provenance?.generatorVersion, 'nsc-gen/1.2.0', 'generatorVersion is the build');
+  check(1, 'FR-54 FR-109', NSCGen.build === 'nsc-gen/1.3.0', 'build identifier');
+  eq(1, 'FR-54 FR-109', contract(t1)?.provenance?.generatorVersion, 'nsc-gen/1.3.0', 'generatorVersion is the build');
   check(1, 'FR-20', attrs(t1).length === 4, 'four attributes');
   loc(1, 'FR-10 FR-25', t1, 'rows', '*', 'CSV collection');
   eq(1, 'FR-34 FR-52', [artifact(t1)?.dialect, ext(t1)?.delimiterSource], [{ delimiter: ',', quoteChar: '"', headerRows: 1 }, 'detected'], 'CSV dialect');
@@ -436,6 +450,34 @@ if (existsSync(fileURLToPath(SRC))) {
     check(12,'FR-24 FR-50',a.source?.locator?.language==='column' && column>=0 && headers.lastIndexOf(expr)===column && rows.filter(r=>column<r.length).length===a.evidence?.occurrences,`${a.name}: CSV header and occurrence count (empty cell present)`);
   }
 
+  // ---- v0.5: Annex D (§19). Shared by T-12 (extended), T-19, T-23 and T-24. ----
+  const customersC = JSON.parse(decoder.decode(fixture('customers.contract.json')));
+  const accountsC = JSON.parse(decoder.decode(fixture('accounts.contract.json')));
+  const ordersRefs = JSON.parse(decoder.decode(fixture('orders.references.json')));
+  const linesRefs = JSON.parse(decoder.decode(fixture('lines.references.json')));
+  const ANNEX_D = {
+    'customers.csv': { key: 'Customer ID', entityName: 'customer', contractId: 'nsc:example:customers' },
+    'orders.csv': { key: 'Order ID', entityName: 'order', contractId: 'nsc:example:orders', references: ordersRefs, targets: [customersC] },
+    'lines.csv': { key: 'Line ID', entityName: 'line', contractId: 'nsc:example:lines', references: linesRefs, targets: [accountsC] },
+  };
+  const annexD = (g, file, extra = {}) => from(g, fixture(file), { name: file, ...ANNEX_D[file], ...extra }, file);
+  // T-12 (v0.5): orders.csv and lines.csv with their declarations. Each attribute that has a source is checked;
+  // an attribute with no source, which only FR-104's match form writes, is not.
+  for (const [file, audited, unchecked] of [['orders.csv', 3, []], ['lines.csv', 4, ['att:account']]]) {
+    const r = annexD(12, file);
+    readyWith(12, r, ANNEX_D[file].targets, `${file} locator audit`);
+    const table = Papa.parse(decoder.decode(fixture(file)), { delimiter: ',', quoteChar: '"', skipEmptyLines: true }).data;
+    const head = table[0].map(h => h.trim()), body = table.slice(1);
+    const sourced = attrs(r).filter(a => a.source);
+    check(12, 'FR-24', sourced.length === audited, `${file}: all ${audited} attributes with a source audited`);
+    eq(12, 'FR-24 FR-104', attrs(r).filter(a => !a.source).map(a => [a.id, Object.hasOwn(a, 'evidence')]), unchecked.map(id => [id, false]), `${file}: the attributes with no source, and no evidence, are not checked`);
+    for (const a of sourced) {
+      const expr = a.source.locator.expression, column = head.indexOf(expr);
+      check(12, 'FR-24 FR-50', a.source.locator.language === 'column' && column >= 0 && head.lastIndexOf(expr) === column && body.filter(x => column < x.length).length === a.evidence?.occurrences,
+        `${file}: ${a.name}: CSV header and occurrence count`);
+    }
+  }
+
   // ---- v0.4: declared entities (§6.2). Helpers shared by T-12 (extended) and T-15 to T-20. ----
   const usersBytes = fixture('jira-users.json');
   const collisionBytes = fixture('jira-users-collision.json');
@@ -746,43 +788,62 @@ if (existsSync(fileURLToPath(SRC))) {
     check(18, 'FR-98', ids18.length > 0 && ids18.every(x => !/[0-9]/.test(x)), `${label}: no id contains a declaration's index`);
   }
 
-  // T-19: no change but FR-99's three members. The baseline is v0.4. For the fixtures the oracle is the fixed
-  // contract: §16 to §18 print the v0.4 contracts with generatorVersion nsc-gen/1.2.0, each multiline entry's
-  // attribute and contractSha256 (checked when the fixtures were written: their only differences from the v0.4
-  // fixtures are those three members). The notices are v0.4's.
-  for (const [input, name, expectedNotices] of [[teams, 'teams.csv', [notice('08', ['#/App Codes'])]],
-    [jira, 'jira-search.json', [notice('01', ['#/startAt', '#/total']), notice('02', ['#/issues/[]/fields/resolution']), notice('05', ['#/issues/[]/fields/components'])]]]) {
-    const expected = JSON.parse(decoder.decode(fixture(name.replace(/\.(csv|json)$/, '.contract.json'))));
-    for (const [opts, how] of [[{}, 'entities absent'], [{ entities: [] }, 'entities: []']]) {
-      const r = from(19, input, { name, ...opts }, `${name}, ${how}`);
-      eq(19, 'FR-99', contract(r), expected, `${name}, ${how}: the v0.4 contract at nsc-gen/1.2.0, with multiline attributes`);
-      eq(19, 'FR-99', notices(r), expectedNotices, `${name}, ${how}: the v0.4 notices`);
+  // T-19: no change without declared references (FR-99, FR-109). The baseline is v0.4.1 (src/ at effddf0, build
+  // nsc-gen/1.2.0). For the fixtures the oracle is the fixed contract: §16 to §18 print v0.4.1's contracts with
+  // generatorVersion nsc-gen/1.3.0 and contractSha256 recomputed (checked when the fixtures were rewritten: those two
+  // members are their only differences from the v0.4.1 fixtures, and each digest is the one §16 to §18 state). V041_SHA
+  // holds v0.4.1's own contractSha256 for the same inputs, so a result taken back to generatorVersion nsc-gen/1.2.0 must
+  // hash to it. The notices are v0.4.1's. Adding references: [], or targets with no declaration, changes nothing.
+  const V041_SHA = {
+    'teams.contract.json': 'fdba971a2091ad64ec02457f833ae4e8b306760eac207fdf09d266e1b1b3cdcd',
+    'jira-search.contract.json': 'cfe447f6d123a03443fe0b7ed784fe44bdb4a8af3d60e4b4e098172753c123cf',
+    'jira-users.contract.json': '1ecf63deb5859bddbacd3dd31d928dd696abdbb6bed35e96376916e3790491ab',
+    'jira-users-collision.contract.json': 'f2ff28aae0bd738dc284422befc70b88aec2aa90391335c3c6507d0b1672d14f',
+    'jira-search-users.contract.json': '2e293e4eefe47712da536460c77947f88516b70f1a5a605cbd91084e54e726b2',
+  };
+  const atV041 = c => {
+    if (!c) return null;
+    const x = structuredClone(c); x.provenance.generatorVersion = 'nsc-gen/1.2.0'; delete x.provenance.contractSha256;
+    try { return NSCValidator.hash(x); } catch { return null; }
+  };
+  const variants19 = [[{}, 'nothing added'], [{ entities: [] }, 'entities: []'], [{ references: [] }, 'references: []'],
+    [{ targets: [customersC] }, 'targets with no declaration'], [{ entities: [], references: [], targets: [accountsC, customersC] }, 'all three']];
+  const JIRA_NOTICES = [notice('01', ['#/startAt', '#/total']), notice('02', ['#/issues/[]/fields/resolution']), notice('05', ['#/issues/[]/fields/components'])];
+  for (const [input, name, opts, expectedFile, expectedNotices] of [
+    [teams, 'teams.csv', {}, 'teams.contract.json', [notice('08', ['#/App Codes'])]],
+    [jira, 'jira-search.json', {}, 'jira-search.contract.json', JIRA_NOTICES],
+    [usersBytes, 'jira-users.json', { entityName: 'issue', entities: usersDecl }, 'jira-users.contract.json', [notice('01', ['#/startAt', '#/total'])]],
+    [collisionBytes, 'jira-users-collision.json', { entityName: 'issue', entities: usersDecl }, 'jira-users-collision.contract.json', [notice('01', ['#/startAt', '#/total'])]],
+    [jira, 'jira-search.json', { entities: searchDecl }, 'jira-search-users.contract.json', JIRA_NOTICES],
+  ]) {
+    const expected = JSON.parse(decoder.decode(fixture(expectedFile)));
+    for (const [extra, how] of variants19.filter(([o]) => !(opts.entities && o.entities))) {
+      const r = from(19, input, { name, ...opts, ...extra }, `${expectedFile}, ${how}`);
+      eq(19, 'FR-99 FR-109', contract(r), expected, `${expectedFile}, ${how}: v0.4.1's contract at nsc-gen/1.3.0`);
+      eq(19, 'FR-109', notices(r), expectedNotices, `${expectedFile}, ${how}: v0.4.1's notices`);
+      check(19, 'FR-109', atV041(contract(r)) === V041_SHA[expectedFile], `${expectedFile}, ${how}: taken back to nsc-gen/1.2.0, the contract hashes to v0.4.1's contractSha256`);
+      check(19, 'FR-109', codes(r?.report)?.join() === 'NSC-A05', `${expectedFile}, ${how}: the validator's diagnostics are v0.4.1's`);
     }
   }
-  for (const [input, name] of [[usersBytes, 'jira-users.json'], [collisionBytes, 'jira-users-collision.json']]) {
-    const r = from(19, input, { name, entityName: 'issue', entities: usersDecl }, `${name} with its declarations`);
-    eq(19, 'FR-99', contract(r), JSON.parse(decoder.decode(fixture(name.replace(/\.json$/, '.contract.json')))), `${name} with its declarations: the v0.4 contract at nsc-gen/1.2.0`);
-    eq(19, 'FR-99', notices(r), [notice('01', ['#/startAt', '#/total'])], `${name} with its declarations: the v0.4 notices`);
-  }
-  // For the first 100 T-11 inputs the oracle is the v0.4 build itself (src/ at cec5ced, the tree accepted at
-  // 6293440, build nsc-gen/1.1.0), run once on these inputs with entities absent and with entities: [] (the two
-  // agreed for every input). Each v0.4 result was taken to what FR-99 requires of v0.4.1: generatorVersion set to
-  // nsc-gen/1.2.0; each multiline entry given the attribute of FR-52, which for the record entity is "att:" and
-  // the FR-22 encoding of the node's raw id (FR-21); contractSha256 recomputed with NSCValidator.hash. Each
-  // 16-hex-digit entry is the start of the SHA-256 of the canonical form of { ok, error code, that contract,
-  // notices as { code, items } }, never message text. The v0.4.1 result is digested as it is, unnormalized.
-  const V04 = '472cad7a8f160b807d9cd478b2513ab45020f2c3811343df1eeea38f55279a7e1dbefe6dd055e84fa17c79a9206fa580ff9a79480dc8b23c9bbbacd2aaabbc2367d765e3e126cc83460a676544ab2999674560768a9ca04eab414f568b3c30a032be72d83c02f669d0bc341dc4c417c8d1ae206cf84a5c8866aade60f6427adcef05599f707ea9b768d96bd3cdecc96e82980287b9fddb29f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14ef2ed33a29daded6c0ccabba0821d221b606188a2bcde77536199fc0a29f2fa0360e8be2892000e08b34aa01ca4f4f9c7ffbe00a7f621df4330558c2805f07e1398eecb39526bd5d4dcdd9ca7db0656ff0f316d8a18d3db79ff56e40e111725ad964d780bfc3134568aa30cb5177d6a036aa1f9b202f847448eec7803cdb6f5993ef7eac1245e7f2e1d21427385727ab5c417e7ccbaa09c229f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14efc4cb06ea1076cdb5309a8ee08102fdf7c2ab7c4601b5a818c9dd0bd22305263cf3c819d62966f7ae9d568347d7e90515b9a99692f98b92c962d7dd0547a74e66504e0b15ea8f8d623fe2899d52326f1a68e2eff6b771f21cad52d86b06b1a52b675834d4d6242d392434b655d7fa642d1b7e549bc264cb6836540dd56cfc9308784914980b51fab001020e0aa7bcd33d05d98e541c031d7ef52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14ef3eaf56a5ee7283849f65cdf748d3e5c56106185ae771d6c79637a83d27168bddcfb7d21701f67cbee112a014d74c9d5368a3cf7457c4f685b794c599835b5e2ba8f357dcccd60ba1585de99d9c04f227f14f80a67b91f4794292c6b87cb04df4986ba8806397b34e5d8146140afacdcf1c4da924f820e6e2774a34c9a2de1d2d1c6f243dc2e096c72b84f6f7896d5cd1e4a9795ed9012707f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14ef';
+  // For the first 100 T-11 inputs the oracle is the v0.4.1 build itself (src/ at effddf0, build nsc-gen/1.2.0, with its
+  // own vendored nsc-validator/1.0.0), run once on these inputs with entities absent and with entities: [] (the two
+  // agreed for every input, and each result's digest equals the one v0.4.1's pinned acceptance test held for it, so
+  // the chain back to the v0.4 build holds). Each v0.4.1 result was taken to what FR-109 requires of v0.5:
+  // generatorVersion set to nsc-gen/1.3.0 and contractSha256 recomputed with NSCValidator.hash (nsc-validator/1.2.0).
+  // Each 16-hex-digit entry is the start of the SHA-256 of the canonical form of { ok, error code, that contract,
+  // notices as { code, items } }, never message text. The v0.5 result is digested as it is, unnormalized.
+  const V041 = 'c4ffdf1eb40cda4ad4b62800b564e67a631ef872893f55f134fda3df95202a42ddedb87a64c151daea659116cff3f78587a29f4bfd41559d27541458b55c7f42d7cef369806041399c14864ec15cf64dee889c54e80b83d943b69f852f3f879672ac43bb0c8b2e90dfbf01d447accfb99a4f4042e404b74afbca6760aeae40a0769d1a932ad940b3e807344490c3461e96da9aa5c1eb5b58f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14ef4a4c595038b5ac50fd3dffdf4c340d49cfc345f7342433880063280d70152d5bd903261db6a18ac9b15ae3beef031d160aea5dca2f8973aa608f2713ff57fdcdab5b13f84c5bd4103defcc76d51b4ca8eee9bef1c6d592cd08614f4d9c602bc4b1078c5591ab5022deaf06a995cdee11cb7cfc39a48763dcdf01d6bd66beaa27985d4d12944a84dfb95cd1cf1c63eeb87bc45f38768528e4f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14efb2664f54001cc42370d331fd65e4a3ecb37691650b9d295aa9a09e414a657c12793313fe35ac8a93278749bdd2d2ddbe7052017e7432416fb11b7c4828d435d3226496d1715a9c1b28f2661be2b229df6f72ce832f780c6dbba1bf75539eccebd6f35f6f2b43a9b7491f787191da16e4a5588731411999ed97beb085fc353e8ed75ec1afb475d98f760618505b2b55d49b72e18588d47175f52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14efdd3d1b5e1665b0cf1fcde537ad0ff181f3891ade33177f8e408b2256e08ad74011b3abb9c072b9039abeba518b5f7e42ce15fad61c182f0d2025d672b3cae0ac3136a5377f3ec587e8dcde98b07925a196a26c0f9fc639e9de08bb3f757682f92d99ac3dcb7babd4fc7eb762391fc348d59721fcf228b4f0747adfb27b10c45fc605c91e3885a77bba4c8608846a0e380dcb3a389930d62df52c4ea38c1d45cc2568546bf514dcfefe74d5ff45936985d0d99ed1f42bc783d0d99ed1f42bc783375a578ca34f14ef';
   const digest19 = r => {
     try { return sha256Hex(encoder.encode(canonicalize({ ok: r?.ok ?? null, error: r?.error?.code ?? null, contract: r?.contract ?? null, notices: notices(r) }))).slice(0, 16); }
     catch { return null; }
   };
-  check(19, 'FR-99', V04.length === 1600, 'one v0.4 digest per input');
+  check(19, 'FR-109', V041.length === 1600, 'one v0.4.1 digest per input');
   t11.slice(0, 100).forEach(({ s, label }, i) => {
-    for (const [opts, how] of [[{}, 'absent'], [{ entities: [] }, '[]']]) {
-      const r = from(19, s, opts, `${label}, entities ${how}`);
-      check(19, 'FR-99', digest19(r) === V04.slice(16 * i, 16 * i + 16), `${label}, entities ${how}: the v0.4 result with FR-99's three differences`);
-      if (r?.contract) check(19, 'FR-54 FR-99', r.contract.provenance?.generatorVersion === 'nsc-gen/1.2.0' && r.contract.provenance.contractSha256 === NSCValidator.hash(r.contract),
-        `${label}, entities ${how}: generatorVersion nsc-gen/1.2.0 and its digest`);
+    for (const [opts, how] of variants19) {
+      const r = from(19, s, opts, `${label}, ${how}`);
+      check(19, 'FR-99 FR-109', digest19(r) === V041.slice(16 * i, 16 * i + 16), `${label}, ${how}: v0.4.1's result at nsc-gen/1.3.0`);
+      if (r?.contract) check(19, 'FR-54 FR-109', r.contract.provenance?.generatorVersion === 'nsc-gen/1.3.0' && r.contract.provenance.contractSha256 === NSCValidator.hash(r.contract),
+        `${label}, ${how}: generatorVersion nsc-gen/1.3.0 and its digest`);
     }
   });
 
@@ -935,4 +996,196 @@ if (existsSync(fileURLToPath(SRC))) {
   refused(22, 'FR-91', from(22, json([{ a: null, k: 1 }, { a: null, k: 2 }]), { entities: decl(['#/a']) }, 'always null'), 'E10', 'a path null in every record');
   // A key missing from an object that is not null is still E11.
   refused(22, 'FR-93', from(22, json([{ a: { id: 'x' } }, { a: { n: 1 } }, { a: null }]), { entities: decl(['#/a']) }, 'missing beside null'), 'E11', 'a key missing from an object that is not null');
+
+  // ---- v0.5: declared references to another contract (§6.3). ----
+  const CUST = ordersRefs[0].target, ACC = linesRefs[0].target;
+  const AN = 'att:#/Account%20Number', LC = 'att:#/Line%20Code', CID = 'att:#/Customer%20ID';
+  const pair = (attribute, targetComponent) => ({ attribute, targetComponent });
+  const pinOf = (t, entity = 'ent:#') => ({ contractId: t.contractId, sha256: NSCValidator.hash(t), entity });
+  const pinnedTo = t => ({ contract: { contractId: t.contractId, sha256: t.sha256 }, entity: t.entity });
+  // Targets the caller supplies, made from customers.contract.json by hand, as accounts.contract.json was (§19).
+  const derived = (contractId, identity) => {
+    const t = structuredClone(customersC); t.contractId = contractId; t.entities[0].identity = identity;
+    delete t.provenance.contractSha256; t.provenance.contractSha256 = NSCValidator.hash(t); return t;
+  };
+  const provisionalT = derived('nsc:example:provisional', { strategy: 'provisional', components: [CID] });
+  const observedT = derived('nsc:example:observed', { strategy: 'observation', components: [CID] });
+  const observedTwoT = derived('nsc:example:observed-two', { strategy: 'observation', components: [CID, 'att:#/Name'] });
+  const withoutReferences = file => { const { references, targets, ...rest } = ANNEX_D[file]; return from(23, fixture(file), { name: file, ...rest }, file + ' with no references'); };
+  const unmessaged = report => report && { ...report, diagnostics: report.diagnostics?.map(({ message, ...d }) => d) };
+  const RECORD_ABSENCE_1 = { missing: 'no-observation', null: 'no-value', emptyString: 'no-value', emptyArray: 'not-applicable' };
+
+  // T-23: Annex D gives exactly its contracts; each differs from the undeclared call in exactly §19's members (G24).
+  const T23 = 'FR-101 FR-102 FR-104 FR-105 FR-106';
+  for (const [file, profile, sha] of [['customers.csv', 'nsc-exec/1', '0b659b18ac7aa5bff0f84f28d4da958595473b1dd6226e119e31c9101c2369a1'],
+    ['orders.csv', 'nsc-exec/2', '4052b8c6e3578e87e1608892b158daae4737ebda03a90791efd8ff6614cd075d'], ['lines.csv', 'nsc-exec/2', '32d70d35e13ee442d053203ec71501a56b02514d03f60f2b631ceaef7b0ce9c7']]) {
+    const r = annexD(23, file), targets = ANNEX_D[file].targets;
+    if (targets) readyWith(23, r, targets, file); else ready(23, r, file);
+    eq(23, T23, contract(r), JSON.parse(decoder.decode(fixture(file.replace('.csv', '.contract.json')))), `${file}: entire fixed contract`);
+    eq(23, 'FR-63', notices(r), [], `${file}: no notice`);
+    eq(23, 'FR-60 FR-105', [r?.report?.readiness?.profile, r?.report?.readiness?.status, codes(r?.report)], [profile, 'ready', []], `${file}: valid and ready under ${profile}, with no diagnostics`);
+    check(23, 'FR-54', contract(r)?.provenance?.contractSha256 === sha && NSCValidator.hash(contract(r)) === sha, `${file}: contractSha256 is the digest §19 states`);
+    if (targets && contract(r)) {
+      const text = canonicalize(contract(r));
+      eq(23, 'FR-107', unmessaged(r.report), unmessaged(NSCValidator.validate(text, { targets })), `${file}: the report in the result is the validator's report with the targets`);
+      const alone = NSCValidator.validate(text);
+      check(23, 'FR-107', alone?.valid === true && alone?.readiness?.status === 'blocked' && codes(alone)?.includes('NSC-X08'), `${file}: validated without its targets, blocked by NSC-X08`);
+      if (file === 'orders.csv') eq(23, 'FR-107', alone?.diagnostics?.map(d => [d.code, d.path]), [['NSC-X08', '/entities/0/attributes/1/value/targetEntity']], 'orders.csv without its target: NSC-X08 at the reference, as §19 states');
+    }
+  }
+  for (const [file, edit] of [
+    ['orders.csv', x => {
+      x.entities[0].attributes[1].value = { kind: 'reference', cardinality: { min: 0, max: 1 },
+        targetEntity: { contract: { contractId: 'nsc:example:customers', sha256: '0b659b18ac7aa5bff0f84f28d4da958595473b1dd6226e119e31c9101c2369a1' }, entity: 'ent:#' }, containment: 'referenced' };
+      x.provenance.decisions.push({ target: '/entities/0/attributes/1/value', outcome: 'overridden', proposed: { kind: 'string', cardinality: { min: 0, max: 1 } }, by: 'caller', at: AT });
+      x.provenance.contractSha256 = '4052b8c6e3578e87e1608892b158daae4737ebda03a90791efd8ff6614cd075d';
+    }],
+    ['lines.csv', x => {
+      x.entities[0].attributes.push({ id: 'att:account', name: 'account', discoveryStatus: 'declared',
+        value: { kind: 'reference', cardinality: { min: 0, max: 1 },
+          targetEntity: { contract: { contractId: 'nsc:example:accounts', sha256: '643fe1d7f8e963016321d61ed40ef09ac8ec2839024010a98acaedaeb79ea1ff' }, entity: 'ent:#' },
+          containment: 'referenced', match: [pair(AN, AN), pair(LC, LC)] }, absence: RECORD_ABSENCE_1 });
+      x.provenance.decisions.push({ target: '/entities/0/attributes/4', outcome: 'overridden', by: 'caller', at: AT });
+      x.provenance.contractSha256 = '32d70d35e13ee442d053203ec71501a56b02514d03f60f2b631ceaef7b0ce9c7';
+    }],
+  ]) {
+    const plain = withoutReferences(file); ready(23, plain, `${file} with no references`);
+    eq(23, 'FR-105', contract(plain) && [contract(plain).contractVersion, Object.hasOwn(contract(plain), 'profile'), contract(plain).validation?.failOnUnresolvedReference], ['1.0', false, true],
+      `${file} with no references: version 1.0, no profile, failOnUnresolvedReference true`);
+    const edited = contract(plain) && structuredClone(contract(plain));
+    if (edited) { edited.contractVersion = '1.1'; edited.profile = 'nsc-exec/2'; edited.validation.failOnUnresolvedReference = false; edit(edited); }
+    eq(23, 'FR-104 FR-105 FR-106', contract(annexD(23, file)), edited, `${file}: differs from the same call with no references in exactly the members §19 lists (G24)`);
+  }
+  // The pin in upper-case hex is accepted and written as declared (FR-101, NSC-VAL FR-128).
+  const UPPER = { ...CUST, sha256: CUST.sha256.toUpperCase() };
+  const up = annexD(23, 'orders.csv', { references: [{ attribute: CID, target: UPPER }] });
+  readyWith(23, up, [customersC], 'upper-case pin');
+  eq(23, 'FR-101 FR-104', attribute(up, 'Customer ID')?.value?.targetEntity, pinnedTo(UPPER), 'the pin in upper-case hex is written as declared');
+  // A reference on a declared entity's attribute keeps every other member of that attribute (G17).
+  const dn = from(23, usersBytes, { name: 'jira-users.json', entityName: 'issue', entities: usersDecl, references: [{ attribute: 'att:user/displayName', target: CUST }], targets: [customersC] }, 'displayName');
+  readyWith(23, dn, [customersC], 'Annex C with a reference on att:user/displayName');
+  {
+    const { value: was, ...kept } = usersContract.entities[1].attributes[1], { value: now, ...rest } = entityOf(dn, 'ent:user')?.attributes?.[1] ?? {};
+    eq(23, 'FR-102 FR-104', rest, kept, 'att:user/displayName keeps its id, name, source, absence, evidence and discovery status');
+    eq(23, 'FR-104', now, { kind: 'reference', cardinality: was.cardinality, targetEntity: pinnedTo(CUST), containment: 'referenced' }, 'att:user/displayName becomes the reference, with its own cardinality');
+    eq(23, 'FR-106', contract(dn)?.provenance?.decisions?.map(d => d.target), ['/entities/1', '/entities/1/attributes/1/value'], 'the reference\'s decision follows the declared entity\'s');
+    eq(23, 'FR-63', notices(dn), [notice('01', ['#/startAt', '#/total'])], 'Annex C\'s notices, and no N11 for a string to a string key');
+  }
+  // A reference on an array of strings keeps max * (I-16).
+  const lab = from(23, jira, { name: 'jira-search.json', references: [{ attribute: 'att:#/issues/[]/fields/labels', target: CUST }], targets: [customersC] }, 'labels');
+  readyWith(23, lab, [customersC], 'a reference on an array of strings');
+  {
+    const { value: was, ...kept } = JSON.parse(decoder.decode(fixture('jira-search.contract.json'))).entities[0].attributes[2], { value: now, ...rest } = attribute(lab, 'fields.labels') ?? {};
+    eq(23, 'FR-104', [rest, now], [kept, { kind: 'reference', cardinality: { min: 0, max: '*' }, targetEntity: pinnedTo(CUST), containment: 'referenced' }], 'fields.labels keeps max * and every other member');
+  }
+  // A target with observation identity on one component is accepted without match (NSC-VAL FR-202).
+  const ob = annexD(23, 'orders.csv', { references: [{ attribute: CID, target: pinOf(observedT) }], targets: [observedT] });
+  readyWith(23, ob, [observedT], 'an observation target');
+  eq(23, 'FR-103 FR-104', attribute(ob, 'Customer ID')?.value?.targetEntity, pinnedTo(pinOf(observedT)), 'a target with observation identity on one component is accepted without match');
+  // Kinds that differ are written and listed in N11 (G22).
+  const ic = from(23, 'id,customer\nO-1,1\nO-2,2\n', { name: 'ints.csv', key: 'id', references: [{ attribute: 'att:#/customer', target: CUST }], targets: [customersC] }, 'integer to string');
+  readyWith(23, ic, [customersC], 'an integer column declared to a string key');
+  eq(23, 'FR-103 FR-63', [attribute(ic, 'customer')?.value?.kind, notices(ic)], ['reference', [notice('11', ['att:#/customer'])]], 'an integer column declared to a string key is written and listed in N11');
+  const teamsT = contract(from(23, teams, { name: 'teams.csv', key: 'Team ID', entityName: 'team', contractId: 'nsc:example:teams' }, 'teams target'));
+  if (teamsT) {
+    const sc = from(23, 'id,team\nL-1,T1\nL-2,T2\n', { name: 'teams-ref.csv', key: 'id', references: [{ attribute: 'att:teamRef', target: pinOf(teamsT), match: [pair('att:#/team', 'att:#/Team%20ID')] }], targets: [teamsT] }, 'string to integer');
+    readyWith(23, sc, [teamsT], 'a string matched to an integer component');
+    eq(23, 'FR-103 FR-104 FR-63', [attrs(sc).map(a => a.id), attribute(sc, 'teamRef')?.value?.match, notices(sc)], [['att:#/id', 'att:#/team', 'att:teamRef'], [pair('att:#/team', 'att:#/Team%20ID')], [notice('11', ['att:#/team'])]],
+      'a string matched to an integer component is written, as a new attribute, and listed in N11');
+    // FR-57, FR-63 (1098539): N11's items are attribute ids written exactly as the contract writes them.
+    const pc = annexD(23, 'orders.csv', { references: [{ attribute: CID, target: pinOf(teamsT) }], targets: [teamsT] });
+    readyWith(23, pc, [teamsT], 'att:#/Customer%20ID declared to an integer key');
+    eq(23, 'FR-103 FR-63 FR-57', notices(pc), [notice('11', ['att:#/Customer%20ID'])], 'att:#/Customer%20ID declared to an integer key: the N11 item is att:#/Customer%20ID as the contract writes it, not att:#/Customer%2520ID');
+  } else check(23, 'FR-103', false, 'teams.csv with key Team ID gives a target');
+  // Two declarations in one contract give two decisions in order of attribute; their order and the targets' order
+  // change no byte (FR-108).
+  const bothCsv = 'Order ID,Customer ID,Account Number,Line Code\nO-1,C-001,A-100,X1\nO-2,C-002,A-200,X1\n';
+  const both = (references, targets) => from(23, bothCsv, { name: 'both.csv', key: 'Order ID', references, targets }, 'two declarations');
+  const early = { ...linesRefs[0], attribute: 'att:!account' };   // "!" sorts before "#", so this declaration comes first
+  const b1 = both([ordersRefs[0], early], [accountsC, customersC]), b2 = both([early, ordersRefs[0]], [customersC, accountsC]);
+  readyWith(23, b1, [accountsC, customersC], 'two declarations');
+  eq(23, 'FR-106 FR-108', contract(b1)?.provenance?.decisions?.map(d => [d.target, Object.hasOwn(d, 'proposed')]), [['/entities/0/identity', true], ['/entities/0/attributes/4', false], ['/entities/0/attributes/1/value', true]],
+    'two declarations give two decisions, after the key\'s, in order of attribute (att:!account before att:#/Customer%20ID), not of position');
+  check(23, 'FR-108', contract(b1) != null && contract(b2) != null && NSCGen.serialize(contract(b1)) === NSCGen.serialize(contract(b2)) && same(notices(b1), notices(b2)), 'references and targets in reversed order give identical bytes');
+  // N11's items follow the target's components; an attribute mismatched twice is listed once, at its first place.
+  const za = references => from(23, 'id,a,z\nr1,1,2\nr2,3,4\n', { name: 'za.csv', key: 'id', references, targets: [accountsC] }, 'z then a');
+  const zFirst = [pair('att:#/z', AN), pair('att:#/a', LC)], aFirst = [pair('att:#/a', AN), pair('att:#/z', LC)];
+  const za1 = za([{ attribute: 'att:account', target: ACC, match: zFirst }]);
+  readyWith(23, za1, [accountsC], 'a match naming att:#/z then att:#/a');
+  eq(23, 'FR-103 FR-63', notices(za1), [notice('11', ['att:#/z', 'att:#/a'])], 'a match whose entries name att:#/z then att:#/a, both mismatched, gives N11 items in component order');
+  const za2 = za([{ attribute: 'att:q', target: ACC, match: aFirst }, { attribute: 'att:p', target: ACC, match: zFirst }]);
+  readyWith(23, za2, [accountsC], 'two matches of the same attributes');
+  eq(23, 'FR-103 FR-108', notices(za2), [notice('11', ['att:#/z', 'att:#/a'])], 'an attribute mismatched in two declarations is listed once, at its first place (att:p before att:q)');
+  // A G18 declaration with no name is named from its id.
+  const { name: _unused, ...unnamed } = linesRefs[0];
+  eq(23, 'FR-104', contract(annexD(23, 'lines.csv', { references: [unnamed] })), JSON.parse(decoder.decode(fixture('lines.contract.json'))), 'a G18 declaration with no name is named from its id: lines.contract.json again');
+
+  // T-24: refusals, each once, and FR-9's order.
+  const no24 = (r, code, fr, label) => refused(24, fr, r, code, label);
+  const orders24 = (references, targets = [customersC], extra = {}) => annexD(24, 'orders.csv', { references, targets, ...extra });
+  const lines24 = (references, targets = [accountsC]) => annexD(24, 'lines.csv', { references, targets });
+  const users24 = (references, targets = [customersC]) => from(24, usersBytes, { name: 'jira-users.json', entityName: 'issue', entities: usersDecl, references, targets }, 'Annex C');
+  const search24 = (references, targets = [customersC]) => from(24, jira, { name: 'jira-search.json', references, targets }, 'Annex B');
+  const cyclicT = structuredClone(customersC); cyclicT.self = cyclicT;
+  for (const [references, targets, label] of [
+    [CID, [customersC], 'references not an array'],
+    [ordersRefs, customersC, 'targets not an array'],
+    [[CID], [customersC], 'an element not a plain object'],
+    [[{ ...ordersRefs[0], note: 'x' }], [customersC], 'an extra member'],
+    [[{ ...ordersRefs[0], attribute: '' }], [customersC], 'attribute empty'],
+    [[{ attribute: CID, target: { contractId: CUST.contractId, sha256: CUST.sha256 } }], [customersC], 'target missing a member'],
+    [[{ attribute: CID, target: { ...CUST, version: 1 } }], [customersC], 'target with an extra member'],
+    [[{ attribute: CID, target: { ...CUST, sha256: CUST.sha256.slice(1) } }], [customersC], 'sha256 of 63 characters'],
+    [[{ attribute: CID, target: { ...CUST, sha256: 'z'.repeat(64) } }], [customersC], 'sha256 not hex'],
+    [[{ ...linesRefs[0], match: [] }], [accountsC], 'match empty'],
+    [[{ ...linesRefs[0], match: [{ attribute: AN }, pair(LC, LC)] }], [accountsC], 'a match entry missing targetComponent'],
+    [[{ ...ordersRefs[0], name: 'customer' }], [customersC], 'name without match'],
+    [[ordersRefs[0], { ...ordersRefs[0] }], [customersC], 'two declarations with one attribute'],
+    [ordersRefs, [{ ...customersC, contractId: 7 }], 'a target with no string contractId'],
+    [ordersRefs, [cyclicT], 'a target holding a cycle'],
+    // FR-100 (1098539): the vendored admit refuses an unpaired surrogate anywhere in a target.
+    [ordersRefs, [(t => { t.entities[0].attributes[0].name = 'Customer\uD800'; return t; })(structuredClone(customersC))], 'a target with an unpaired surrogate in an attribute name'],
+  ]) no24(orders24(references, targets), 'E02', 'FR-2 FR-100', label);
+  no24(orders24([{ attribute: CID, target: { ...CUST, contractId: 'nsc:example:clients' } }]), 'E15', 'FR-101', 'no supplied target with the contractId');
+  no24(orders24([{ attribute: CID, target: { ...CUST, sha256: ACC.sha256 } }], [customersC, accountsC]), 'E15', 'FR-101', 'the right contractId with another digest');
+  no24(orders24([{ attribute: CID, target: { ...CUST, entity: 'ent:customer' } }]), 'E15', 'FR-101', 'the pinned entity not in the target');
+  no24(orders24([{ attribute: 'att:#/Customer', target: CUST }]), 'E14', 'FR-102', 'an unknown attribute id');
+  no24(orders24([{ attribute: 'att:#/Order%20ID', target: CUST }]), 'E14', 'FR-102', 'the record\'s direct key');
+  no24(users24([{ attribute: 'att:user/accountId', target: CUST }]), 'E14', 'FR-102', 'a declared entity\'s key');
+  no24(search24([{ attribute: 'att:#/issues/[]/fields/components', target: CUST }]), 'E14', 'FR-102', 'an attribute of kind object');
+  no24(users24([{ attribute: 'att:#/issues/[]/fields/assignee', target: CUST }]), 'E14', 'FR-102', 'Annex C\'s reference att:#/issues/[]/fields/assignee');
+  no24(lines24([{ ...linesRefs[0], attribute: 'att:#/Amount' }]), 'E14', 'FR-102', 'with match, an id the contract already holds');
+  no24(lines24([{ ...linesRefs[0], attribute: 'ref:account' }]), 'E14', 'FR-102', 'with match, an id not beginning att:');
+  no24(orders24([{ attribute: CID, target: pinOf(provisionalT) }], [provisionalT]), 'E16', 'FR-103', 'without match, a provisional target');
+  no24(orders24([{ attribute: CID, target: ACC }], [accountsC]), 'E16', 'FR-103', 'without match, a composite target');
+  no24(orders24([{ attribute: CID, target: pinOf(observedTwoT) }], [observedTwoT]), 'E16', 'FR-103', 'without match, a target with observation identity on two components');
+  no24(orders24([{ attribute: 'att:customer', target: pinOf(provisionalT), match: [pair(CID, CID)] }], [provisionalT]), 'E16', 'FR-103', 'with match, a provisional target whose components otherwise agree');
+  readyWith(24, orders24([{ attribute: 'att:customer', target: CUST, match: [pair(CID, CID)] }]), [customersC], 'control: the same match on a direct target');
+  for (const [match, label] of [[[pair(LC, LC), pair(AN, AN)], 'components in the wrong order'], [[pair(AN, AN)], 'a component missing'],
+    [[pair(AN, AN), pair(LC, LC), pair('att:#/Amount', 'att:#/Description')], 'an extra component'], [[pair(AN, AN), pair(AN, LC)], 'a matched attribute named twice']])
+    no24(lines24([{ ...linesRefs[0], match }]), 'E16', 'FR-103', `with match, ${label}`);
+  no24(users24([{ attribute: 'att:account', target: ACC, match: [pair('att:#/issues/[]/key', AN), pair('att:user/displayName', LC)] }], [accountsC]), 'E16', 'FR-103', 'a matched attribute of another entity');
+  no24(search24([{ attribute: 'att:account', target: ACC, match: [pair('att:#/issues/[]/key', AN), pair('att:#/issues/[]/fields/labels', LC)] }], [accountsC]), 'E16', 'FR-103', 'a matched attribute with max *');
+  no24(search24([{ attribute: 'att:account', target: ACC, match: [pair('att:#/issues/[]/key', AN), pair('att:#/issues/[]/fields/components', LC)] }], [accountsC]), 'E16', 'FR-103', 'a matched attribute of kind object');
+  no24(users24([{ attribute: 'att:account', target: ACC, match: [pair('att:#/issues/[]/key', AN), pair('att:#/issues/[]/fields/assignee', LC)] }], [accountsC]), 'E16', 'FR-103', 'a matched attribute that is a reference');
+  for (const id of ['att:account', 'att:!account']) for (const matchFirst of [true, false]) {
+    const refs = [{ ...linesRefs[0], attribute: id }, { attribute: AN, target: CUST }];
+    no24(lines24(matchFirst ? refs : [...refs].reverse(), [accountsC, customersC]), 'E16', 'FR-103',
+      `a matched attribute another declaration converts (${id}, ${id < AN ? 'before' : 'after'} the conversion by attribute, ${matchFirst ? 'first' : 'second'} in the array)`);
+  }
+  no24(orders24([{ attribute: CID, target: { ...CUST, sha256: 'a'.repeat(64) } }], [customersC], { key: 'missing' }), 'E07', 'FR-9', 'E07 before E15');
+  // FR-103 (1098539): both declarations of a converted-and-matched pair fail; the first by attribute reports E16 with no other fault.
+  for (const reverse of [false, true]) {
+    const refs = [{ attribute: AN, target: CUST }, { ...linesRefs[0], target: { ...ACC, sha256: 'b'.repeat(64) } }];
+    no24(lines24(reverse ? [...refs].reverse() : refs, [accountsC, customersC]), 'E16', 'FR-103 FR-108',
+      `the conversion first by attribute, otherwise valid, its attribute matched by a later declaration with a wrong digest (${reverse ? 'given second' : 'given first'})`);
+  }
+  no24(orders24([{ attribute: 'att:#/Customer', target: { ...CUST, sha256: 'a'.repeat(64) } }]), 'E15', 'FR-9', 'for one declaration, E15 before E14');
+  no24(search24([{ attribute: 'att:#/issues/[]/fields/components', target: pinOf(provisionalT) }], [provisionalT]), 'E14', 'FR-9', 'for one declaration, E14 before E16');
+  no24(lines24([{ ...linesRefs[0], attribute: 'att:#/Amount', match: [pair(AN, AN)] }]), 'E14', 'FR-9', 'with match, for one declaration, E14 before E16');
+  for (const reverse of [false, true]) {
+    const refs = [{ attribute: CID, target: ACC }, { attribute: 'att:#/Total', target: { ...CUST, sha256: 'a'.repeat(64) } }];
+    no24(orders24(reverse ? [...refs].reverse() : refs, [customersC, accountsC]), 'E16', 'FR-9 FR-108',
+      `of two failing declarations, the first by attribute reports (its E16 before the other's E15; ${reverse ? 'given second' : 'given first'})`);
+  }
 }

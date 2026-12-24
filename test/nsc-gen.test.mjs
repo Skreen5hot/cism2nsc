@@ -1,6 +1,9 @@
-// Pinned nsc-gen: FR-1, FR-5..FR-9, FR-54, FR-55, FR-60..FR-63, FR-99; T-1..T-12, T-15, T-16, T-19, T-21, T-22.
-// NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): build nsc-gen/1.2.0; null objects at a declared path are
-// accepted (G13, D22) and E12 means only a sampled CISM; each multiline entry names its attribute (G14).
+// Pinned nsc-gen: FR-1, FR-5..FR-9, FR-54, FR-55, FR-60..FR-63, FR-99, FR-107, FR-109; T-1..T-12, T-15, T-16, T-19, T-21..T-24.
+// NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): null objects at a declared path are accepted (G13, D22) and
+// E12 means only a sampled CISM; each multiline entry names its attribute (G14).
+// NSC-GEN v0.5 (docs/NSC-GEN-V0.5-SPEC.md): build nsc-gen/1.3.0 (G25, FR-109); declared references to another contract
+// (§6.3), checked after the identity (FR-9), with E14 to E16 and N11 (§9); the exit check passes the targets (FR-107).
+// As clarified at 1098539: FR-62's notices on E14 to E16, FR-63's N11 items, FR-100's admit, FR-103's converted-and-matched pair.
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -23,7 +26,7 @@ if(existsSync(fileURLToPath(SRC))) {
   const from=(input,options={},id='FR-8')=>call(G.fromSource,[input,{name:'data.json',generatedAt:AT,...options}],id);
   const pairs=r=>(r.notices||[]).map(n=>[n.code,n.items??null]);
   const ser=c=>{try{return G.serialize(c);}catch{assert(false,'FR-55: serialization of a generated contract does not throw');return null;}};
-  assert(G.build==='nsc-gen/1.2.0','FR-54 FR-99: NSCGen.build is the specified generator version');
+  assert(G.build==='nsc-gen/1.3.0','FR-54 FR-109: NSCGen.build is the specified generator version');
   for(const [file,group] of [['teams.csv','T-1'],['jira-search.json','T-2']]) {
     const input=read(file),expected=JSON.parse(read(file.replace(/\.(csv|json)$/,'.contract.json'))),r=from(input,{name:file},group);
     assert(r.ok===true && canon(r.contract)===canon(expected),`${group}: fromSource matches the complete worked-example contract`);
@@ -124,7 +127,7 @@ if(existsSync(fileURLToPath(SRC))) {
     const absent=from(input,{name:file}),empty=from(input,{name:file,entities:[]});
     const strip=r=>({ok:r.ok,contract:r.contract,error:r.error?.code??null,notices:pairs(r),report:r.report&&{valid:r.report.valid,status:r.report.readiness?.status,codes:(r.report.diagnostics||[]).map(d=>d.code)}});
     assert(canon(strip(absent))===canon(strip(empty)),`FR-99: ${file} with entities [] gives the result of entities absent`);
-    if(file!=='data.json') assert(canon(absent.contract)===canon(JSON.parse(read(file.replace(/\.(csv|json)$/,'.contract.json')))),`FR-99: ${file} without declarations gives its fixed contract`);
+    if(file!=='data.json') assert(canon(absent.contract)===canon(JSON.parse(read(file.replace(/\.(csv|json)$/,'.contract.json')))),`FR-99 FR-109: ${file} without declarations gives its fixed contract`);
     if(absent.contract) assert(absent.contract.validation?.failOnUnresolvedReference===true && absent.contract.entities?.length===1 && absent.contract.collections?.length===1 && !absent.contract.provenance?.decisions,`FR-99: ${file} has one entity, one collection, failOnUnresolvedReference true and no declaration decision`);
   }
   // FR-9's new step: the declared entities are checked after the record set and before the attributes.
@@ -172,8 +175,141 @@ if(existsSync(fileURLToPath(SRC))) {
     assert(r.ok===true && canon(pairs(r))===canon([['NSC-GEN-N02',['#/a','#/o/n','#/z']],['NSC-GEN-N05',['#/o/l','#/y']]]),'FR-63: record and declared notices merge by code with items in CISM order');
     assert(canon(r.contract?.extensions?.['nsc-gen:generation']?.omitted)===canon(['#/a','#/o/n','#/z']),'FR-52: omitted merges record and declared omissions in CISM order');
   }
+  // ---- v0.5: declared references (§6.3) through the entry point. ----
+  const customers=JSON.parse(read('customers.contract.json')),accounts=JSON.parse(read('accounts.contract.json'));
+  const ordersRefs=JSON.parse(read('orders.references.json')),linesRefs=JSON.parse(read('lines.references.json'));
+  const ANNEX_D={
+    'customers.csv':{key:'Customer ID',entityName:'customer',contractId:'nsc:example:customers'},
+    'orders.csv':{key:'Order ID',entityName:'order',contractId:'nsc:example:orders',references:ordersRefs,targets:[customers]},
+    'lines.csv':{key:'Line ID',entityName:'line',contractId:'nsc:example:lines',references:linesRefs,targets:[accounts]},
+  };
+  const annexD=(file,extra={})=>from(read(file),{name:file,...ANNEX_D[file],...extra},'T-23');
+  const noMessages=report=>report&&{...report,diagnostics:(report.diagnostics||[]).map(({message,...d})=>d)};
+  for(const file of Object.keys(ANNEX_D)) {
+    const expected=JSON.parse(read(file.replace('.csv','.contract.json'))),r=annexD(file),declared=!!ANNEX_D[file].references;
+    assert(r.ok===true && canon(r.contract)===canon(expected),`T-23: ${file} gives ${file.replace('.csv','.contract.json')}`);
+    assert(r.report?.valid===true && r.report?.readiness?.status==='ready' && (r.report?.diagnostics||[]).length===0,`FR-60: ${file} is valid and ready with no diagnostics`);
+    assert(r.report?.computedSha256===expected.provenance.contractSha256 && r.contract?.provenance?.contractSha256===V.hash(expected),`FR-54: ${file}: the digest is computed last with the vendored hash`);
+    assert(canon(pairs(r))===canon([]),`FR-63: ${file} raises no notice`);
+    if(!r.contract) continue;
+    const text=G.serialize(r.contract);
+    if(declared) {
+      assert(canon(noMessages(r.report))===canon(noMessages(V.validate(text,{targets:ANNEX_D[file].targets}))),`FR-107: ${file}: the report in the result is the validator's report with the supplied targets`);
+      const alone=V.validate(text);
+      assert(alone.valid===true && alone.readiness?.status==='blocked' && (alone.diagnostics||[]).some(d=>d.code==='NSC-X08'),`FR-107: ${file} validated without its targets is blocked by NSC-X08`);
+      const direct=generate(BIBSS.infer(read(file),{format:'csv',sampleSize:Number.MAX_SAFE_INTEGER}).cism,ctx(read(file),{name:file,...ANNEX_D[file]}));
+      assert(canon(direct.contract)===canon(expected),`FR-5: ${file}: generate on the CISM with the same context gives the same contract`);
+    }
+    // T-12 for CSV: each attribute that has a source is a trimmed header present in the stated number of rows.
+    const root=BIBSS.infer(read(file),{format:'csv',sampleSize:Number.MAX_SAFE_INTEGER}).cism.root;
+    for(const a of r.contract.entities[0].attributes.filter(x=>x.source)) assert(root.properties.find(e=>e.name===a.source.locator.expression)?.occurrences===a.evidence.occurrences,`T-12: ${file}: CSV locator ${a.name} matches its header and presence count`);
+    assert(r.contract.entities[0].attributes.filter(x=>!x.source).every(x=>x.value?.match&&!x.evidence),`T-12: ${file}: an attribute with no source is a match reference with no evidence, and is not checked`);
+  }
+  // FR-107: with a declaration the exit check passes { targets }, every supplied target in the order given; without one it
+  // passes no option. Observed in an isolated child, through the documented NSCValidator export; no file is changed.
+  {
+    const vendor=new URL('../vendor/nsc-validator/src/nsc-validator.mjs',import.meta.url).href;
+    const recorder=`import {NSCValidator as original} from ${JSON.stringify(vendor+'?original')}; globalThis.__calls=[]; export const NSCValidator={...original,validate(value,options){globalThis.__calls.push(options===undefined?'none':options);return original.validate(value,options);}};`;
+    const loader=`export async function load(url,context,next){if(url===${JSON.stringify(vendor)})return {format:'module',shortCircuit:true,source:${JSON.stringify(recorder)}};return next(url,context);}`;
+    const observe=(text,options)=>{
+      const script=`import {NSCGen} from ${JSON.stringify(SRC.href)};const r=NSCGen.fromSource(${JSON.stringify(text)},${JSON.stringify({generatedAt:AT,...options})});console.log(JSON.stringify({ok:r.ok,calls:globalThis.__calls}));`;
+      const child=spawnSync(process.execPath,['--no-warnings','--experimental-loader','data:text/javascript,'+encodeURIComponent(loader),'--input-type=module','-e',script],{encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024});
+      try{return JSON.parse(child.stdout);}catch{return {};}
+    };
+    const orders=read('orders.csv').toString('utf8'),teamsText=read('teams.csv').toString('utf8');
+    const both=observe(orders,{name:'orders.csv',...ANNEX_D['orders.csv'],targets:[accounts,customers]});
+    assert(both.ok===true && both.calls?.length>0 && both.calls.at(-1)!=='none' && canon(both.calls.at(-1))===canon({targets:[accounts,customers]}),'FR-107: with a declaration, the exit check passes { targets } holding every supplied target, in the order given');
+    for(const [options,label] of [[{},'no references'],[{references:[]},'references: []'],[{targets:[customers]},'targets with no declaration']]) {
+      const seen=observe(teamsText,{name:'teams.csv',...options});
+      assert(seen.ok===true && seen.calls?.length>0 && seen.calls.every(o=>o==='none'||(o&&typeof o==='object'&&Object.keys(o).length===0)),`FR-107: with ${label}, validate receives no option`);
+    }
+  }
+  // FR-109: with no declared reference, the result is v0.4.1's but for generatorVersion and the digest that follows from it.
+  const V041={'teams.csv':'fdba971a2091ad64ec02457f833ae4e8b306760eac207fdf09d266e1b1b3cdcd','jira-search.json':'cfe447f6d123a03443fe0b7ed784fe44bdb4a8af3d60e4b4e098172753c123cf',
+    'jira-users.json':'1ecf63deb5859bddbacd3dd31d928dd696abdbb6bed35e96376916e3790491ab','jira-users-collision.json':'f2ff28aae0bd738dc284422befc70b88aec2aa90391335c3c6507d0b1672d14f',
+    'jira-search-users':'2e293e4eefe47712da536460c77947f88516b70f1a5a605cbd91084e54e726b2'};
+  const strip109=r=>({ok:r.ok,contract:r.contract,error:r.error?.code??null,notices:pairs(r),report:r.report&&{valid:r.report.valid,status:r.report.readiness?.status,codes:(r.report.diagnostics||[]).map(d=>[d.code,d.path])}});
+  for(const [label,file,options] of [['teams.csv','teams.csv',{}],['jira-search.json','jira-search.json',{}],['jira-users.json','jira-users.json',{entityName:'issue',entities:usersDecl}],
+    ['jira-users-collision.json','jira-users-collision.json',{entityName:'issue',entities:usersDecl}],['jira-search-users','jira-search.json',{entities:searchDecl}]]) {
+    const plainRun=from(read(file),{name:file,...options});
+    const at041=plainRun.contract&&structuredClone(plainRun.contract);
+    if(at041){at041.provenance.generatorVersion='nsc-gen/1.2.0';delete at041.provenance.contractSha256;}
+    assert(plainRun.ok===true && plainRun.contract?.provenance?.generatorVersion==='nsc-gen/1.3.0' && at041 && V.hash(at041)===V041[label],`FR-109: ${label}: the contract is v0.4.1's with generatorVersion nsc-gen/1.3.0 and its digest recomputed`);
+    for(const [extra,how] of [[{references:[]},'references: []'],[{targets:[customers]},'targets with no declaration'],[{references:[],targets:[customers,accounts]},'references: [] and two targets']])
+      assert(canon(strip109(from(read(file),{name:file,...options,...extra})))===canon(strip109(plainRun)),`FR-109: ${label}: adding ${how} changes nothing`);
+  }
+  // FR-62: E14 to E16 come after the identity step and carry every notice gathered before them; report and contract null.
+  const searchNotices=[['NSC-GEN-N01',['#/startAt','#/total']],['NSC-GEN-N02',['#/issues/[]/fields/resolution']],['NSC-GEN-N05',['#/issues/[]/fields/components']]];
+  const pinOf=(t,entity='ent:#')=>({contractId:t.contractId,sha256:V.hash(t),entity});
+  for(const [refs,targets,code] of [
+    [[{attribute:'att:#/issues/[]/fields/nope',target:pinOf(customers)}],[customers],'NSC-GEN-E14'],
+    [[{attribute:'att:#/issues/[]/key',target:pinOf(customers)}],[],'NSC-GEN-E15'],
+    [[{attribute:'att:#/issues/[]/key',target:pinOf(accounts)}],[accounts],'NSC-GEN-E16'],
+  ]) {
+    const r=from(searchText,{name:'jira-search.json',references:refs,targets});
+    assert(r.ok===false && r.error?.code===code && r.contract===null && r.report===null && canon(pairs(r))===canon(searchNotices),`FR-62: ${code} on jira-search.json carries Annex B's notices, and no contract or report`);
+  }
+  {
+    const r=from(users,{name:'jira-users.json',entityName:'issue',entities:usersDecl,references:[{attribute:'att:user/accountId',target:pinOf(customers)}],targets:[customers]});
+    assert(r.error?.code==='NSC-GEN-E14' && canon(pairs(r))===canon([['NSC-GEN-N01',['#/startAt','#/total']]]),'FR-62: E14 on a declared entity\'s key carries the notices gathered before it (N01)');
+    const s=from(csv,{name:'rows.csv',sample:true,references:[{attribute:'att:#/name',target:pinOf(customers)}]});
+    assert(s.error?.code==='NSC-GEN-E15' && canon(pairs(s))===canon([['NSC-GEN-N07',null]]),'FR-62: E15 on a sampled input carries N07, gathered before it');
+    // FR-62 (1098539): E14 to E16 carry the notices of every step that finished, assembly's N09 included, but no N11.
+    const f=from('a^b\n1^2\n3^4\n',{name:'fallback.csv',references:[{attribute:'att:#/a^b',target:pinOf(customers)}]});
+    assert(f.error?.code==='NSC-GEN-E15' && canon(pairs(f))===canon([['NSC-GEN-N09',null]]),'FR-62: E15 on a CSV read with the fallback delimiter carries N09');
+    const teamsRef={attribute:'att:#/Team%20ID',target:pinOf(customers)};
+    const raised=from(read('teams.csv'),{name:'teams.csv',references:[teamsRef],targets:[customers]});
+    assert(raised.ok===true && canon(pairs(raised))===canon([['NSC-GEN-N08',['#/App Codes']],['NSC-GEN-N11',['att:#/Team%20ID']]]),'FR-63 FR-103: control: teams.csv\'s integer Team ID declared to a string key raises N11, after N08');
+    const later=from(read('teams.csv'),{name:'teams.csv',references:[teamsRef,{attribute:'att:#/Zzz',target:pinOf(customers)}],targets:[customers]});
+    assert(later.error?.code==='NSC-GEN-E14' && canon(pairs(later))===canon([['NSC-GEN-N08',['#/App Codes']]]),'FR-62: when a later declaration fails (E14), the N11 an earlier one raised is not carried; N08 is');
+  }
+  // N11 (FR-103, FR-63): written, listed by attribute id, merged with the other notices in code order; valid and ready.
+  {
+    const text=JSON.stringify({total:2,items:[{id:'O-1',customer:1},{id:'O-2',customer:2}]});
+    const r=from(text,{references:[{attribute:'att:#/items/[]/customer',target:pinOf(customers)}],targets:[customers]});
+    assert(r.ok===true && r.report?.readiness?.status==='ready' && canon(pairs(r))===canon([['NSC-GEN-N01',['#/total']],['NSC-GEN-N11',['att:#/items/[]/customer']]]),'FR-63 FR-103: an integer declared to a string key is written; N11 lists its attribute id, after N01');
+    assert(r.contract?.contractVersion==='1.1' && r.contract?.profile==='nsc-exec/2' && r.contract?.entities?.[0]?.attributes?.[1]?.value?.kind==='reference','FR-105: the contract with the reference is 1.1 under nsc-exec/2');
+    // FR-57, FR-63 (1098539): N11's items are attribute ids written exactly as the contract writes them.
+    const teamsT=from(read('teams.csv'),{name:'teams.csv',key:'Team ID',entityName:'team',contractId:'nsc:example:teams'}).contract;
+    const p=teamsT&&from(read('orders.csv'),{name:'orders.csv',...ANNEX_D['orders.csv'],references:[{attribute:'att:#/Customer%20ID',target:pinOf(teamsT)}],targets:[teamsT]});
+    assert(p?.ok===true && p.report?.readiness?.status==='ready' && canon(pairs(p))===canon([['NSC-GEN-N11',['att:#/Customer%20ID']]]),'FR-63 FR-103: att:#/Customer%20ID declared to an integer key: the N11 item is exactly att:#/Customer%20ID, not att:#/Customer%2520ID');
+  }
+  // FR-9: the references step comes after the identity and before the exit check; the context (references, targets) first.
+  {
+    const bad=[{attribute:'att:#/Customer%20ID',target:{...pinOf(customers),sha256:'a'.repeat(64)}}];
+    const ordersText=read('orders.csv');
+    for(const [r,code,why] of [
+      [from(ordersText,{name:'orders.csv',key:'missing',references:bad,targets:[customers]}),'NSC-GEN-E07','FR-9: E07 before E15'],
+      [from('[{"objects":[{"id":1}]}]',{references:bad,targets:[customers]}),'NSC-GEN-E09','FR-9: E09 before E15'],
+      [from('[{"x":null}]',{references:[{attribute:'att:#/nope',target:pinOf(customers)}],targets:[customers]}),'NSC-GEN-E05','FR-9: E05 before E14'],
+      [from(users,{entities:[{id:'x',key:'id',paths:['#/nowhere']}],references:[{attribute:'att:#/nope',target:pinOf(customers)}],targets:[customers]}),'NSC-GEN-E10','FR-9: E10 before E14'],
+      [generate({...c,version:'1.6'},{...context,references:'not an array'}),'NSC-GEN-E02','FR-9 FR-100: references are part of the context, checked before the CISM'],
+      [generate({...c,version:'1.6'},{...context,targets:[{entities:[]}]}),'NSC-GEN-E02','FR-9 FR-100: targets are part of the context, checked before the CISM'],
+      [generate({...c,version:'1.6'},{...context,references:bad,targets:[customers]}),'NSC-GEN-E01','FR-9: the CISM before the declared references'],
+      [from(ordersText,{name:'orders.csv',references:[{attribute:'att:#/Total',target:pinOf(customers)},{attribute:'att:#/Order%20ID',target:{...pinOf(customers),sha256:'b'.repeat(64)}}],targets:[customers]}),'NSC-GEN-E15','FR-9 FR-108: one declaration of two fails its pin: E15, though the other (later by attribute, given first) is usable'],
+      [from(read('lines.csv'),{name:'lines.csv',...ANNEX_D['lines.csv'],references:[{...linesRefs[0],target:{...linesRefs[0].target,sha256:'b'.repeat(64)}},{attribute:'att:#/Account%20Number',target:pinOf(customers)}],targets:[accounts,customers]}),'NSC-GEN-E16',
+        'FR-9 FR-103 (1098539): a conversion first by attribute, otherwise valid, whose attribute a later declaration with a wrong digest matches: E16'],
+    ]) assert(r.ok===false && r.error?.code===code && r.contract===null && r.report===null,why);
+  }
+  // FR-108: nothing in the result depends on the order of references or targets.
+  {
+    const refs=[...linesRefs,{attribute:'att:#/Amount',target:pinOf(customers)}];
+    const a=from(read('lines.csv'),{name:'lines.csv',...ANNEX_D['lines.csv'],references:refs,targets:[accounts,customers]});
+    const b=from(read('lines.csv'),{name:'lines.csv',...ANNEX_D['lines.csv'],references:[...refs].reverse(),targets:[customers,accounts]});
+    assert(a.ok===true && ser(a.contract)===ser(b.contract) && canon(pairs(a))===canon(pairs(b)) && canon(pairs(a))===canon([['NSC-GEN-N11',['att:#/Amount']]]),'FR-108: references and targets in reversed order give identical bytes and notices');
+  }
   const cyclic={};cyclic.self=cyclic;
   const hostile=new Proxy({},{get(){throw Error('trap');},ownKeys(){throw Error('trap');},getOwnPropertyDescriptor(){throw Error('trap');},getPrototypeOf(){throw Error('trap');}});
+  for(const [refs,targets] of [[[hostile],undefined],[hostile,undefined],[undefined,[hostile]],[undefined,[cyclic]],[ordersRefs,[cyclic]],[ordersRefs,hostile]]) {
+    const k={...context,...(refs===undefined?{}:{references:refs}),...(targets===undefined?{}:{targets})};
+    const r=generate(c,k);assert(r.ok===false && r.error?.code==='NSC-GEN-E02' && r.contract===null,'FR-8 FR-100: hostile or cyclic references and targets are refused with E02, never thrown');
+  }
+  // FR-100 (1098539): a target the vendored admit refuses is E02, whatever lies deep inside it.
+  for(const [edit,what] of [[t=>{t.entities[0].attributes[0].name='Customer\ud800';},'an unpaired surrogate in an attribute name'],[t=>{t.extensions.x=2**53;},'an integer beyond 2^53 - 1'],[t=>{t.extensions.x=[1,,3];},'a hole']]) {
+    const t=structuredClone(customers);edit(t);
+    const r=from(read('orders.csv'),{name:'orders.csv',...ANNEX_D['orders.csv'],targets:[t]});
+    assert(r.ok===false && r.error?.code==='NSC-GEN-E02' && r.contract===null,`FR-2 FR-100: a target holding ${what} deep inside is E02`);
+  }
   for(const value of [null,undefined,[],1,'',true,Symbol('value'),1n,()=>1,new Date(0),new Map(),cyclic,hostile]) {
     const r=generate(value,context);assert(typeof r.ok==='boolean' && r.error && r.contract===null,'FR-8: hostile CISM values return refused results without throwing');
     const q=generate(c,value);assert(typeof q.ok==='boolean' && q.error && q.contract===null,'FR-8: hostile contexts return refused results without throwing');

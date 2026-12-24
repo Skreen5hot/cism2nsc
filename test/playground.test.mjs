@@ -1,4 +1,7 @@
 // Pinned playground: FR-70..FR-79 (T-14, with the entities input and the entity column). Pure view model and HTML structure, as §10 scopes them.
+// NSC-GEN v0.5 (docs/NSC-GEN-V0.5-SPEC.md): FR-76's multi-line cell is the sum of the counts of the multiline entries that
+// name the row's attribute (G26); a reference to another contract reads "reference to <entity> in <contractId>"; an
+// attribute with no source and no evidence (FR-104's match form) has empty locator and present cells.
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -17,9 +20,11 @@ if(existsSync(fileURLToPath(SRC))) {
     assert(vm.verdict==='READY' && vm.verdictKey==='ready','FR-74 T-14: successful result has READY text and ready key');
     const counts=[attrs[0].evidence.sampleSize,attrs.length,r.contract.extensions['nsc-gen:generation'].omitted.length];
     assert(typeof vm.summary==='string' && !/[\r\n]/.test(vm.summary) && counts.every(n=>new RegExp('(^|\\D)'+n+'(\\D|$)').test(vm.summary)),'FR-75: one-line summary carries examined-record, attribute and omitted-member counts');
-    const multiline=new Map(r.contract.extensions['nsc-gen:generation'].multiline.map(x=>[x.node,x.count]));
-    const expected=attrs.map(a=>[r.contract.entities[0].name,a.name,a.value.kind,String(a.value.cardinality.max),a.source.locator.expression,`${a.evidence.occurrences} of ${a.evidence.sampleSize}`,multiline.has(a.id.slice(4).replace(/%20/g,' '))?String(multiline.get(a.id.slice(4).replace(/%20/g,' '))):'']);
-    assert(canon(vm.rows)===canon(expected),'FR-76: attribute rows have the seven specified columns, the entity first, present counts and multiline counts');
+    const entries=r.contract.extensions['nsc-gen:generation'].multiline;
+    const sum=id=>{const named=entries.filter(x=>x.attribute===id);return named.length?String(named.reduce((s,x)=>s+x.count,0)):'';};
+    const expected=attrs.map(a=>[r.contract.entities[0].name,a.name,a.value.kind,String(a.value.cardinality.max),a.source.locator.expression,`${a.evidence.occurrences} of ${a.evidence.sampleSize}`,sum(a.id)]);
+    assert(canon(vm.rows)===canon(expected),'FR-76: attribute rows have the seven specified columns, the entity first, present counts and the multiline entries naming the attribute, summed');
+    if(name==='teams') assert(canon(vm.rows?.map(row=>[row[1],row[6]]))===canon([['Team ID',''],['Team Name',''],['App Codes','2'],['Maintainer','']]),'FR-76 T-14: teams.csv\'s App Codes shows 2 in the multi-line column, every other row nothing');
     assert(canon((vm.notices||[]).map(n=>[n.code,n.items]))===canon(r.notices.map(n=>[n.code,n.items||[]])),'FR-77: view notices retain codes, ordered items and array shape');
     const eligible=attrs.filter(a=>a.value.kind!=='object'&&a.value.cardinality.max===1).map(a=>a.name),options=vm.keyOptions||[];
     assert(eligible.every(n=>options.includes(n)) && options.filter(n=>n!==''&&n!=='none').every(n=>eligible.includes(n)),'FR-78: key options contain eligible names and exclude opaque or list attributes');
@@ -48,6 +53,50 @@ if(existsSync(fileURLToPath(SRC))) {
     const options=(vm.keyOptions||[]).filter(n=>n!==''&&n!=='none');
     assert(canon([...options].sort())===canon(['fields.summary','key']),'FR-78: key options hold the record entity\'s eligible names only, without the references or the User\'s attributes');
     assert(canon(r)===before,'FR-74: the Annex C result is unchanged by the view model');
+  }
+  {
+    // FR-75, FR-76, FR-78 on the Annex D results (§19): a reference to another contract, and FR-104's match attribute.
+    const customers=JSON.parse(read('customers')),accounts=JSON.parse(read('accounts'));
+    for(const [name,targets,rows,keys,numbers] of [
+      ['orders',[customers],[
+        ['order','Order ID','string','1','Order ID','3 of 3',''],
+        ['order','Customer ID','reference to ent:# in nsc:example:customers','1','Customer ID','3 of 3',''],
+        ['order','Total','decimal','1','Total','3 of 3',''],
+      ],['Order ID','Total'],[3,0]],
+      ['lines',[accounts],[
+        ['line','Line ID','string','1','Line ID','4 of 4',''],
+        ['line','Account Number','string','1','Account Number','4 of 4',''],
+        ['line','Line Code','string','1','Line Code','4 of 4',''],
+        ['line','Amount','integer','1','Amount','4 of 4',''],
+        ['line','account','reference to ent:# in nsc:example:accounts','1','','',''],
+      ],['Account Number','Amount','Line Code','Line ID'],[4,5,0]],
+    ]) {
+      const contract=JSON.parse(read(name)),r={ok:true,contract,report:V.validate(contract,{targets}),notices:[],error:null};
+      const before=canon(r),vm=run(r);
+      assert(vm.verdict==='READY' && vm.verdictKey==='ready',`FR-74 T-14: ${name}.csv's result is READY`);
+      assert(canon(vm.rows)===canon(rows),`FR-76 T-14: ${name}.csv's rows: a reference to another contract reads "reference to <entity> in <contractId>", as pinned; an attribute with no source and no evidence has empty locator and present cells`);
+      assert(typeof vm.summary==='string' && !/[\r\n]/.test(vm.summary) && numbers.every(n=>new RegExp('(^|\\D)'+n+'(\\D|$)').test(vm.summary)),`FR-75: ${name}.csv's summary is one line with the records examined, the attributes written and the members left out`);
+      const options=(vm.keyOptions||[]).filter(n=>n!==''&&n!=='none');
+      assert(canon([...options].sort())===canon(keys),`FR-78: ${name}.csv's key options hold the record entity's eligible names, without the references`);
+      for(const [text,value] of [[vm.contractText,r.contract],[vm.reportText,r.report]]) {let parsed;try{parsed=JSON.parse(text);}catch{parsed=null;}assert(parsed!==null && canon(parsed)===canon(value),`FR-79: ${name}.csv's contract and report output contain the actual JSON values`);}
+      assert(canon(r)===before,`FR-74: ${name}.csv's result is unchanged by the view model`);
+    }
+  }
+  {
+    // G26 (FR-76): docs/examples/v0.4.1/jira-users-multiline.json with its declaration and entityName "issue". The User's
+    // displayName has two multiline entries, 1 at assignee and 2 at reporter, and shows their sum, 3.
+    const contract=JSON.parse(readFileSync(new URL('../docs/examples/v0.4.1/jira-users-multiline.contract.json',import.meta.url),'utf8'));
+    const r={ok:true,contract,report:V.validate(contract),notices:[{code:'NSC-GEN-N01',message:'Envelope.',items:['#/startAt','#/total']},{code:'NSC-GEN-N08',message:'Multi-line.',items:['#/issues/[]/fields/summary','#/issues/[]/fields/assignee/displayName','#/issues/[]/fields/reporter/displayName']}],error:null};
+    const vm=run(r);
+    assert(canon(vm.rows)===canon([
+      ['issue','key','string','1','$.key','3 of 3',''],
+      ['issue','fields.summary','string','1','$.fields.summary','3 of 3','1'],
+      ['issue','fields.assignee','reference to User','1','$.fields.assignee.accountId','2 of 3',''],
+      ['issue','fields.reporter','reference to User','1','$.fields.reporter.accountId','3 of 3',''],
+      ['User','accountId','string','1','$.accountId','5 of 5',''],
+      ['User','displayName','string','1','$.displayName','5 of 5','3'],
+      ['User','active','boolean','1','$.active','1 of 5',''],
+    ]),'FR-76 T-14: the multi-line column shows 1 for the issue\'s fields.summary and 3 (1 + 2) for User\'s displayName, the sum of the entries naming it (G26)');
   }
   const duplicate=result('jira-search');duplicate.contract.entities[0].attributes[1].name='key';
   duplicate.contract.provenance.contractSha256=V.hash(duplicate.contract);duplicate.report=V.validate(duplicate.contract);

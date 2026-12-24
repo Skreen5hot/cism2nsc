@@ -1,10 +1,14 @@
 // Regression: a declared key whose name holds "/" or "~" (FR-93, FR-96, FR-97, FR-44).
 // A CISM node id escapes "/" as "~1" and "~" as "~0". The key's member path must come from the key's node id,
 // as every other member path does, or the identity names the wrong attribute (found in review, 2026-12-09).
+// v0.5: guarded like every pinned test, so the suite skips it until src/nsc-gen.mjs exists (PINNED-TESTS-BRIEF rule 1).
 import { assert } from './_assert.mjs';
-import { NSCGen } from '../src/nsc-gen.mjs';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { evaluate } from './jsonpath-eval.mjs';
 
+const SRC = new URL('../src/nsc-gen.mjs', import.meta.url);
+const { NSCGen } = existsSync(fileURLToPath(SRC)) ? await import(SRC.href) : {};
 const AT = '2026-12-02T00:00:00Z';
 const PERSON = '#/issues/[]/person';
 
@@ -21,7 +25,7 @@ const cases = [
     doc: { issues: [{ p: { 'a/b': 'u1' }, q: { 'a/b': 'u2', a: { b: 'W' } } }] } },
 ];
 
-for (const c of cases) {
+for (const c of NSCGen ? cases : []) {
   const paths = c.paths ?? [PERSON];
   const r = NSCGen.fromSource(JSON.stringify(c.doc), { name: 'k.json', generatedAt: AT, entities: [{ id: 'person', key: c.key, paths }] });
   assert(r.ok && r.report && r.report.valid && r.report.readiness.status === 'ready', `FR-93 FR-60: ${c.label}: the declaration gives a valid, ready contract (got ${r.error && r.error.code})`);

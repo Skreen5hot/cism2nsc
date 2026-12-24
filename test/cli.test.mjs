@@ -1,5 +1,6 @@
-// Pinned cli: FR-80, FR-81, FR-82 (T-13, with --entities), public subprocess interface only.
+// Pinned cli: FR-80, FR-81, FR-82, FR-83 (T-13, with --entities; T-25, with --references and --target), public subprocess interface only.
 // NSC-GEN v0.4.1 (docs/NSC-GEN-V0.4.1-SPEC.md at 4ce6595): jira-search.entities.json on jira-search.json is accepted.
+// NSC-GEN v0.5 (docs/NSC-GEN-V0.5-SPEC.md): --references and --target (FR-81, FR-83); E14 to E16 exit 1 (FR-82).
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -81,9 +82,64 @@ if(existsSync(fileURLToPath(CLI))) {
       const result=run(args);
       assert(result.status===64 && result.stdout==='' && result.stderr.trim().length>0 && result.stderr.trim().split(/\r?\n/).length===1,`FR-82: ${why} exits 64 with one stderr line`);
     }
-    // Supply a documented E99 Result through an isolated public-module stub. No source is changed.
+    // --references and --target (FR-81, FR-82, FR-83; T-25).
+    const json=n=>JSON.parse(readFileSync(fixture(n),'utf8'));
+    const annexD=[
+      ['orders.csv',['--references',fixture('orders.references.json'),'--target',fixture('customers.contract.json'),'--key','Order ID','--entity-name','order','--contract-id','nsc:example:orders']],
+      ['lines.csv',['--references',fixture('lines.references.json'),'--target',fixture('accounts.contract.json'),'--key','Line ID','--entity-name','line','--contract-id','nsc:example:lines']],
+    ];
+    for(const [file,args] of annexD) {
+      const expectedText=canon(json(file.replace('.csv','.contract.json')))+'\n';
+      const printed=run(fixed([fixture(file),...args]));
+      assert(printed.status===0 && printed.stdout===expectedText && printed.stderr==='',`FR-81 FR-83 T-25: ${args.slice(0,4).map(a=>basename(a)).join(' ')} on ${file} prints ${file.replace('.csv','.contract.json')}'s canonical form, with no notice`);
+      const first=run(fixed([...args,fixture(file)]));
+      assert(first.status===0 && first.stdout===expectedText,`FR-81: on ${file}, the options may precede the file`);
+      const twice=run(fixed([fixture(file),...args,'--target',fixture(file==='orders.csv'?'accounts.contract.json':'customers.contract.json')]));
+      assert(twice.status===0 && twice.stdout===expectedText,`FR-83: on ${file}, a second --target that no declaration pins changes nothing`);
+    }
+    // What fromSource receives, through an isolated public-module stub that returns its options as the contract.
     const api=new URL('../src/nsc-gen.mjs',import.meta.url).href;
-    const stub=`export const NSCGen={build:'nsc-gen/1.2.0',serialize:JSON.stringify,fromSource(){return {ok:false,contract:null,report:null,notices:[],error:{code:'NSC-GEN-E99',message:'Injected assessment failure.'},bibssDiagnostics:[]}}};`;
+    const echo=`export const NSCGen={build:'nsc-gen/1.3.0',serialize:JSON.stringify,fromSource(input,options){return {ok:true,contract:{options},report:null,notices:[],error:null,bibssDiagnostics:[]}}};`;
+    const echoLoader=`export async function load(url,context,next){return url===${JSON.stringify(api)}?{format:'module',shortCircuit:true,source:${JSON.stringify(echo)}}:next(url,context);}`;
+    const received=args=>{const r=run(fixed(args),['--no-warnings','--experimental-loader','data:text/javascript,'+encodeURIComponent(echoLoader)]);return r.status===0?parse(r.stdout)?.options??null:null;};
+    const customers=json('customers.contract.json'),accounts=json('accounts.contract.json'),ordersRefs=json('orders.references.json');
+    const two=received([fixture('orders.csv'),'--references',fixture('orders.references.json'),'--target',fixture('customers.contract.json'),'--target',fixture('accounts.contract.json')]);
+    assert(canon(two?.references)===canon(ordersRefs) && canon(two?.targets)===canon([customers,accounts]),'FR-83 T-25: --references passes the parsed file as references, and --target given twice passes both targets in the order given');
+    const swapped=received([fixture('orders.csv'),'--target',fixture('accounts.contract.json'),'--references',fixture('orders.references.json'),'--target',fixture('customers.contract.json')]);
+    assert(canon(swapped?.targets)===canon([accounts,customers]),'FR-83: the targets keep the order of the --target options');
+    const none=received([fixture('orders.csv'),'--references',fixture('orders.references.json')]);
+    assert(none!==null && !Object.hasOwn(none,'targets') && canon(none.references)===canon(ordersRefs),'FR-83: without --target, targets is not passed');
+    const neither=received([fixture('orders.csv')]);
+    assert(neither!==null && !Object.hasOwn(neither,'targets') && !Object.hasOwn(neither,'references'),'FR-81: without --references and --target, neither member is passed');
+    // E14, E15 and E16 exit 1 with the code on standard error and no contract (FR-82).
+    const declare=(name,value)=>{const p=join(tmp,name);writeFileSync(p,JSON.stringify(value));return p;};
+    const pin=ordersRefs[0].target,accountsPin=json('lines.references.json')[0].target;
+    for(const [refs,targets,code] of [
+      [declare('e14.references.json',[{attribute:'att:#/Nope',target:pin}]),[fixture('customers.contract.json')],'E14'],
+      [declare('e15.references.json',ordersRefs),[],'E15'],
+      [declare('e16.references.json',[{attribute:'att:#/Customer%20ID',target:accountsPin}]),[fixture('accounts.contract.json')],'E16'],
+    ]) {
+      const result=run(fixed([fixture('orders.csv'),'--key','Order ID','--references',refs,...targets.flatMap(t=>['--target',t])]));
+      assert(result.status===1 && result.stdout==='' && new RegExp('^NSC-GEN-'+code+'\\s','m').test(result.stderr),`FR-82 T-25: ${code} exits 1 with its code on standard error and no contract`);
+    }
+    const notList=declare('object.references.json',{attribute:'att:#/Customer%20ID'});
+    const e02refs=run(fixed([fixture('orders.csv'),'--references',notList,'--target',fixture('customers.contract.json')]));
+    assert(e02refs.status===1 && e02refs.stdout==='' && /^NSC-GEN-E02\s/m.test(e02refs.stderr),'FR-82 FR-83: a JSON --references value that is not a declaration array is passed on and refused with E02, exit 1');
+    const badJson=join(tmp,'bad.json');writeFileSync(badJson,'[{"attribute": ');
+    for(const [args,why] of [
+      [fixed([fixture('orders.csv'),'--references',join(tmp,'missing.references.json'),'--target',fixture('customers.contract.json')]),'a missing --references file'],
+      [fixed([fixture('orders.csv'),'--references',badJson,'--target',fixture('customers.contract.json')]),'a --references file that is not JSON'],
+      [fixed([fixture('orders.csv'),'--references',fixture('orders.references.json'),'--target',join(tmp,'missing.contract.json')]),'a missing --target file'],
+      [fixed([fixture('orders.csv'),'--references',fixture('orders.references.json'),'--target',badJson]),'a --target file that is not JSON'],
+      [fixed([fixture('orders.csv'),'--references',fixture('orders.references.json'),'--target',fixture('customers.contract.json'),'--target',badJson]),'a second --target file that is not JSON'],
+      [[fixture('orders.csv'),'--generated-at',AT,'--references'],'--references without a file'],
+      [[fixture('orders.csv'),'--generated-at',AT,'--target'],'--target without a file'],
+    ]) {
+      const result=run(args);
+      assert(result.status===64 && result.stdout==='' && result.stderr.trim().length>0 && result.stderr.trim().split(/\r?\n/).length===1,`FR-82 T-25: ${why} exits 64 with one stderr line`);
+    }
+    // Supply a documented E99 Result through an isolated public-module stub. No source is changed.
+    const stub=`export const NSCGen={build:'nsc-gen/1.3.0',serialize:JSON.stringify,fromSource(){return {ok:false,contract:null,report:null,notices:[],error:{code:'NSC-GEN-E99',message:'Injected assessment failure.'},bibssDiagnostics:[]}}};`;
     const loader=`export async function load(url,context,next){return url===${JSON.stringify(api)}?{format:'module',shortCircuit:true,source:${JSON.stringify(stub)}}:next(url,context);}`;
     const failure=run(fixed([input]),['--no-warnings','--experimental-loader','data:text/javascript,'+encodeURIComponent(loader)]);
     assert(failure.status===3 && failure.stdout==='' && /^NSC-GEN-E99\s/m.test(failure.stderr),'FR-82: an E99 library result exits 3');
