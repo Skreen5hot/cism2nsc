@@ -1,10 +1,10 @@
 # Internal review protocol: NSC-GEN
 
-Version 0.3, approved by the architect on 2026-12-24. It was proposed in `BLD-2026-12-23-009`, revised in
-`BLD-2026-12-23-012` and accepted by the reviewer in `REV-2026-12-23-011`. The approved text is kept at
-`snapshots/BLD-2026-12-23-012/review/PROTOCOL.md`. This file differs from it only in this paragraph. Version 0.2 is
-kept at `snapshots/BLD-2026-12-22-003/review/PROTOCOL.md` and version 0.1 at
-`snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
+Version 0.3.1 (draft), 2026-12-24. Proposed in `BLD-2026-12-24-023`, at the architect's direction of 2026-12-24 to
+state the form of a finding id in section 7. It changes only that item and this paragraph. Until the architect approves
+it, version 0.3 governs. Version 0.3, approved on 2026-12-24, is kept at
+`snapshots/BLD-2026-12-24-001/review/PROTOCOL.md`, version 0.2 at `snapshots/BLD-2026-12-22-003/review/PROTOCOL.md`,
+and version 0.1 at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
 
 This protocol governs review between NSC-GEN's builder and its reviewer. It is internal to this project. It does not
 replace or change the communications protocol in [`../communications/`](../communications/README.md), which governs
@@ -209,7 +209,13 @@ it could not compare against the earlier version.
 
 **A finding** in a `review-findings` message has:
 
-- an **id**, unique within the thread, such as `EG-01`;
+- an **id**, unique within the thread. An id is two to five capital letters, a hyphen and two digits, such as
+  `EG-01`. A finding is declared in one of two ways:
+  - in a heading or bullet with its severity, such as `### EG-01 (required)`;
+  - in a bold line `**EG-01 — title**`, under a heading that names the severity.
+
+  The mailbox tool reads no other form. A malformed id can cause it to miss a finding, or to hold the thread for
+  manual review;
 - a **severity**: `required` (the work cannot be accepted without it) or `advisory` (the builder may decline, with
   a reason);
 - the **finding**, and where possible the evidence: a file, a line, a command and its output.
