@@ -1,0 +1,6 @@
+{"rows": [
+  {"g": "01", "label": "One", "items": "AB - Alpha\nCD - Gamma\n\nEF", "stewards": "Kai/ Lee", "member": "Kai", "note": "n1", "duty": "lead"},
+  {"g": "01", "label": "Uno", "items": "AB - Alpha", "stewards": "Kai", "member": "Lee", "note": "n2", "duty": "x"},
+  {"g": "", "label": "None", "items": "", "stewards": "", "member": "", "note": "", "duty": ""},
+  {"g": "02", "label": "Two", "items": "ZZ - Zeta", "stewards": "Ghost", "member": "Kai", "note": "n3", "duty": "y"}
+]}

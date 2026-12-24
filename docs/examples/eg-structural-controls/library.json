@@ -1,0 +1,15 @@
+{
+  "catalogue": {
+    "books": [
+      {"isbn": "978-0001", "title": "Graphs", "subjects": "QA166 - Graph theory|QA76.9 - Data structures", "authors": "Ada Byron (ed.); Alan Turing"},
+      {"isbn": "978-0002", "title": "Machines", "subjects": "QA76.9 - Data structures||TJ211", "authors": "Alan Turing"},
+      {"isbn": "978-0003", "title": "Untitled", "subjects": "", "authors": ""},
+      {"isbn": "978-0004", "title": "Graphs 2e", "subjects": "QA166 - Graph theory", "authors": " Ada Byron"},
+      {"isbn": "978-0001", "title": "Graphs (reprint)", "subjects": "QA166 - Graph theory", "authors": "Ada Byron"}
+    ],
+    "subjectIndex": [
+      {"code": "QA166", "label": "Graph theory"},
+      {"code": "QA76.9", "label": "Data structures"}
+    ]
+  }
+}
