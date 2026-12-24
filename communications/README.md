@@ -1,7 +1,7 @@
 # Communications record: NSC-GEN (NSCGEN)
 
-This record follows the communications protocol, version 1.2:
-Skreen5hot/communications, PROTOCOL.md at 3a3a1ec7f9518bb061139e26def6d30dab7709ff, sha256 7d406a8e7fa959297d006ded9f43fdf9792b176c9db2345d0a07778a3b74d46d.
+This record follows the communications protocol, version 1.3:
+Skreen5hot/communications, PROTOCOL.md at 462837486feeb42c44544aca306342b828b7fe0d, sha256 aff207fc553b29cf6dd120f14d0898ce02f1f7b2a2a649e22a4d22a5a767cdec.
 
 Our code is `NSCGEN`. It is registered on the board by our first alert.
 
@@ -26,4 +26,6 @@ These add to the protocol and do not change it.
    with the architect's approval.
 2. **Check the inbox at session start.** An agent working here runs
    `python tools/inbox.py --code NSCGEN --record <this repo>/communications` from a clone of
-   Skreen5hot/communications before other work, and reports anything waiting.
+   Skreen5hot/communications before other work, and reports anything waiting. An unattended
+   reviewer run under `review/PROTOCOL.md` section 10 is not a session for this rule. The
+   builder's next attended session runs the check for it (architect's decision, 2026-12-23).
