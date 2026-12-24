@@ -279,6 +279,13 @@ class Trigger(Base):
         self.assertIn(f'--trigger-runtime "{self.runtime}"', received)
         self.assertNotIn("{runtime}", received)
         self.assertIn(f"- root {b}, message {b}, sha256 {self.sha(b)}", received)
+        # the finding-id form the mailbox reads (rm.FINDING_ID_RE), stated to the reviewer
+        self.assertIn("two to five capital letters, a hyphen and two digits", " ".join(received.split()))
+        for example in ("### RV-01 (required)", "- RV-02 (advisory)"):
+            ident = example.split()[1]
+            self.assertTrue(rm.FINDING_ID_RE.fullmatch(ident), ident)
+            self.assertIn(example, received)
+            self.assertEqual(rm.declared_findings(example + "\n")[0], {ident: example.split("(")[1].rstrip(")")})
         argv = json.loads((run / "meta.json").read_text())["argv"]
         self.assertIn(str(run), argv)
         self.assertIn(str(self.repo), argv)

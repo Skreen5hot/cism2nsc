@@ -559,6 +559,16 @@ class Findings(Base):
         self.assertEqual(found, {"QQ-01": "unspecified"})
         self.assertTrue(amb)
 
+    def test_unreadable_id_beside_readable_ones_is_ambiguous(self):
+        # REV-2026-12-24-016: `R9-03` beside two readable ids was dropped without a hold.
+        for bad in ("- R9-03 (required)", "### R9-03 (required)", "- **R9-03** (advisory)", "## X-1 (required)"):
+            found, amb = rm.declared_findings(f"### RV-01 (required)\n- RV-02 (advisory)\n{bad}\n")
+            self.assertEqual(found, {"RV-01": "required", "RV-02": "advisory"}, bad)
+            self.assertTrue(amb, bad)
+        found, amb = rm.declared_findings("### RV-01 (required)\n- **RV-02** (advisory)\n")
+        self.assertEqual(found, {"RV-01": "required", "RV-02": "advisory"})
+        self.assertFalse(amb)
+
     def test_status_shows_only_declared_findings(self):
         req = self.request(1)
         self.findings(1, req, body="### Required corrections\n\n**EG-01 — A**\n\nKeep FR-29 as is.\n")

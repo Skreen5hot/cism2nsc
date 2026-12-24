@@ -296,6 +296,9 @@ def check_refs(r: Record, repo: Path, ids: set, at_delivery: bool):
 DECL_HEADING = re.compile(rf"^#{{2,6}}[ \t]+\**({FINDING_ID_RE.pattern})\**[ \t]*\((required|advisory)\)", re.M)
 DECL_BULLET = re.compile(rf"^[ \t]*[-*][ \t]+\**({FINDING_ID_RE.pattern})\**[ \t]*\((required|advisory)\)", re.M)
 DECL_BOLD = re.compile(rf"^\*\*({FINDING_ID_RE.pattern})[ \t]*[—–-][ \t]+[^*\n]+\*\*[ \t]*$", re.M)
+# The heading and bullet shapes with any token in the id's place, so that an id the mailbox cannot read
+# (such as `R9-01`) is noticed instead of passing silently (REV-2026-12-24-016).
+DECL_SHAPE = re.compile(r"^(?:#{2,6}|[ \t]*[-*])[ \t]+\**([^\s*()]+?)\**[ \t]*\((required|advisory)\)", re.M)
 SECTION = re.compile(r"^#{1,6}[ \t]+(.*)$", re.M)
 
 
@@ -304,13 +307,14 @@ def declared_findings(body: str):
 
     Declarations: a heading or bullet "XX-01 (required|advisory)", or a bold line "**XX-01 — title**"
     whose severity comes from its section heading. Other mentions (such as a requirement number in
-    prose) are not findings. `ambiguous` is true when a declaration has no stated severity, or when
-    ids appear but none is declared, so that a person checks the extraction.
+    prose) are not findings. `ambiguous` is true when a declaration has no stated severity, when
+    ids appear but none is declared, or when a heading or bullet declares a severity for a token that
+    is not a finding id, so that a person checks the extraction.
     """
     found = {}
     for m in list(DECL_HEADING.finditer(body)) + list(DECL_BULLET.finditer(body)):
         found.setdefault(m.group(1), m.group(2))
-    ambiguous = False
+    ambiguous = any(not FINDING_ID_RE.fullmatch(m.group(1)) for m in DECL_SHAPE.finditer(body))
     for m in DECL_BOLD.finditer(body):
         if m.group(1) in found:
             continue

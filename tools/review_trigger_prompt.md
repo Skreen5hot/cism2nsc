@@ -7,7 +7,10 @@ for you, and that message's SHA-256. Answer only those messages.
 
 1. Run `python -B tools/review_mailbox.py status` to see the threads.
 2. For each assigned message, review as you normally do. Verify digests and snapshots. Write your reply as a
-   draft in `{draft_dir}`, with `in_reply_to` set to the assigned message.
+   draft in `{draft_dir}`, with `in_reply_to` set to the assigned message. In a `review-findings`, declare each
+   finding as a heading or bullet such as `### RV-01 (required)` or `- RV-02 (advisory)`. Its id is two to five
+   capital letters, a hyphen and two digits, unique in the thread. The mailbox reads no other form. A malformed id
+   can cause the mailbox to miss a finding or to hold the thread for manual review.
 3. Deliver each reply with
    `python -B tools/review_mailbox.py deliver <draft> --folder reviewer-to-builder --assigned <message id>:<sha256> --trigger-runtime "{runtime}"`.
    This checks again that the message is still the one waiting for you, unchanged, and that its thread is still
