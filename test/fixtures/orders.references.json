@@ -1,0 +1,10 @@
+[
+  {
+    "attribute": "att:#/Customer%20ID",
+    "target": {
+      "contractId": "nsc:example:customers",
+      "sha256": "0b659b18ac7aa5bff0f84f28d4da958595473b1dd6226e119e31c9101c2369a1",
+      "entity": "ent:#"
+    }
+  }
+]

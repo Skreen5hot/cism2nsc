@@ -1,0 +1,228 @@
+{
+  "contractVersion": "1.1",
+  "kind": "normalized-source-contract",
+  "contractId": "nsc:example:orders",
+  "source": {
+    "system": "unknown",
+    "extractKind": "csv",
+    "artifacts": [
+      {
+        "id": "art:source",
+        "role": "instance-snapshot",
+        "name": "orders.csv",
+        "mediaType": "text/csv",
+        "sha256": "8c6898235a17862713f2e4830379757d4d6fea4eeb69ffb953394dff79cd430e",
+        "dialect": {
+          "delimiter": ",",
+          "quoteChar": "\"",
+          "headerRows": 1
+        }
+      }
+    ]
+  },
+  "collections": [
+    {
+      "id": "col:#",
+      "entity": "ent:#",
+      "artifact": "art:source",
+      "discoveryStatus": "observed",
+      "locator": {
+        "language": "rows",
+        "expression": "*",
+        "confidence": "observed"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "ent:#",
+      "name": "order",
+      "discoveryStatus": "observed",
+      "identity": {
+        "strategy": "direct",
+        "components": [
+          "att:#/Order%20ID"
+        ],
+        "collisionPolicy": "error"
+      },
+      "attributes": [
+        {
+          "id": "att:#/Order%20ID",
+          "name": "Order ID",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "column",
+              "expression": "Order ID",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "string",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          "absence": {
+            "missing": "error",
+            "null": "error",
+            "emptyString": "error",
+            "emptyArray": "not-applicable"
+          },
+          "evidence": {
+            "sampleSize": 3,
+            "occurrences": 3,
+            "observedValueCount": 3,
+            "typeDistribution": {
+              "string": 3
+            }
+          }
+        },
+        {
+          "id": "att:#/Customer%20ID",
+          "name": "Customer ID",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "column",
+              "expression": "Customer ID",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "reference",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "targetEntity": {
+              "contract": {
+                "contractId": "nsc:example:customers",
+                "sha256": "0b659b18ac7aa5bff0f84f28d4da958595473b1dd6226e119e31c9101c2369a1"
+              },
+              "entity": "ent:#"
+            },
+            "containment": "referenced"
+          },
+          "absence": {
+            "missing": "no-observation",
+            "null": "no-value",
+            "emptyString": "no-value",
+            "emptyArray": "not-applicable"
+          },
+          "evidence": {
+            "sampleSize": 3,
+            "occurrences": 3,
+            "observedValueCount": 3,
+            "typeDistribution": {
+              "string": 3
+            }
+          }
+        },
+        {
+          "id": "att:#/Total",
+          "name": "Total",
+          "discoveryStatus": "observed",
+          "source": {
+            "locator": {
+              "language": "column",
+              "expression": "Total",
+              "confidence": "observed"
+            }
+          },
+          "value": {
+            "kind": "decimal",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          "absence": {
+            "missing": "no-observation",
+            "null": "no-value",
+            "emptyString": "no-value",
+            "emptyArray": "not-applicable"
+          },
+          "evidence": {
+            "sampleSize": 3,
+            "occurrences": 3,
+            "observedValueCount": 3,
+            "typeDistribution": {
+              "number": 3
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "normalization": {
+    "deterministic": true,
+    "closedOperationVocabulary": true,
+    "defaultStringOperations": [
+      {
+        "operation": "trim"
+      }
+    ]
+  },
+  "validation": {
+    "failOnUnknownEntity": true,
+    "failOnUnknownAttribute": false,
+    "failOnUnresolvedReference": false,
+    "accounting": {
+      "inputUnit": "row",
+      "requireCompleteAccounting": true,
+      "silentDropAllowed": false,
+      "classifications": [
+        "observation",
+        "rejected"
+      ]
+    }
+  },
+  "provenance": {
+    "generator": "nsc-gen",
+    "generatorVersion": "nsc-gen/1.3.0",
+    "generatedAt": "2026-12-02T00:00:00Z",
+    "decisions": [
+      {
+        "target": "/entities/0/identity",
+        "outcome": "overridden",
+        "proposed": {
+          "strategy": "provisional",
+          "components": [
+            "att:#/Order%20ID"
+          ]
+        },
+        "by": "caller",
+        "at": "2026-12-02T00:00:00Z"
+      },
+      {
+        "target": "/entities/0/attributes/1/value",
+        "outcome": "overridden",
+        "proposed": {
+          "kind": "string",
+          "cardinality": {
+            "min": 0,
+            "max": 1
+          }
+        },
+        "by": "caller",
+        "at": "2026-12-02T00:00:00Z"
+      }
+    ],
+    "contractSha256": "4052b8c6e3578e87e1608892b158daae4737ebda03a90791efd8ff6614cd075d"
+  },
+  "extensions": {
+    "nsc-gen:generation": {
+      "cismVersion": "1.7",
+      "recordNode": "#",
+      "omitted": [],
+      "multiline": [],
+      "sampling": {
+        "applied": false
+      },
+      "delimiterSource": "detected"
+    }
+  },
+  "profile": "nsc-exec/2"
+}

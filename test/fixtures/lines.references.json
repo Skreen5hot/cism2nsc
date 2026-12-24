@@ -1,0 +1,21 @@
+[
+  {
+    "attribute": "att:account",
+    "name": "account",
+    "target": {
+      "contractId": "nsc:example:accounts",
+      "sha256": "643fe1d7f8e963016321d61ed40ef09ac8ec2839024010a98acaedaeb79ea1ff",
+      "entity": "ent:#"
+    },
+    "match": [
+      {
+        "attribute": "att:#/Account%20Number",
+        "targetComponent": "att:#/Account%20Number"
+      },
+      {
+        "attribute": "att:#/Line%20Code",
+        "targetComponent": "att:#/Line%20Code"
+      }
+    ]
+  }
+]
