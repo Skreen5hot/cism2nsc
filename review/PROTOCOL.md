@@ -1,10 +1,10 @@
 # Internal review protocol: NSC-GEN
 
-Version 0.3.1 (draft), 2026-12-24. Proposed in `BLD-2026-12-24-023`, at the architect's direction of 2026-12-24 to
-state the form of a finding id in section 7. It changes only that item and this paragraph. Until the architect approves
-it, version 0.3 governs. Version 0.3, approved on 2026-12-24, is kept at
-`snapshots/BLD-2026-12-24-001/review/PROTOCOL.md`, version 0.2 at `snapshots/BLD-2026-12-22-003/review/PROTOCOL.md`,
-and version 0.1 at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
+Version 0.3.1, approved by the architect on 2026-12-24. It states the form of a finding id in section 7, and changes
+nothing else from version 0.3. It was proposed in `BLD-2026-12-24-023`, revised in `BLD-2026-12-24-024` and accepted by
+the reviewer in `REV-2026-12-24-021`. The approved text is this file at commit `f20281a`, and this file differs from it
+only in this paragraph. Version 0.3 is kept at `snapshots/BLD-2026-12-24-001/review/PROTOCOL.md`, version 0.2 at
+`snapshots/BLD-2026-12-22-003/review/PROTOCOL.md`, and version 0.1 at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
 
 This protocol governs review between NSC-GEN's builder and its reviewer. It is internal to this project. It does not
 replace or change the communications protocol in [`../communications/`](../communications/README.md), which governs
