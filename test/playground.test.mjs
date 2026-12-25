@@ -101,6 +101,19 @@ if(existsSync(fileURLToPath(SRC))) {
   const duplicate=result('jira-search');duplicate.contract.entities[0].attributes[1].name='key';
   duplicate.contract.provenance.contractSha256=V.hash(duplicate.contract);duplicate.report=V.validate(duplicate.contract);
   assert(!run(duplicate).keyOptions?.includes('key'),'FR-78: a name held by two attributes is excluded from key options');
+  // FR-78 (REV-2026-12-24-024): the no-key option is the empty string, so a field named none is an option of its own.
+  const GEN=new URL('../src/nsc-gen.mjs',import.meta.url);
+  if(existsSync(fileURLToPath(GEN))) {
+    const {NSCGen}=await import(GEN.href);
+    const text='none,x\nA,1\nB,2\n',at='2026-12-02T00:00:00Z';
+    const plain=NSCGen.fromSource(text,{name:'a.csv',generatedAt:at}),keyed=NSCGen.fromSource(text,{name:'a.csv',generatedAt:at,key:'none'});
+    for(const [r,label] of [[plain,'with no key'],[keyed,'regenerated with key none']]) {
+      const k=run(r).keyOptions;
+      assert(Array.isArray(k)&&k[0]===''&&k.filter(n=>n==='').length===1&&k.includes('none')&&k.includes('x'),`FR-78: ${label}, the key options are the empty string first, then the names, and a field named none is its own option`);
+    }
+    assert(plain.ok&&plain.contract.entities[0].identity.strategy==='provisional','FR-78: the default option passes no key, so the identity stays provisional');
+    assert(keyed.ok&&keyed.contract.entities[0].identity.strategy==='direct'&&canon(keyed.contract.entities[0].identity.components)===canon(['att:#/none']),'FR-78: choosing the field named none passes key "none", which gives direct identity on that column');
+  }
   const candidate=result('jira-search');candidate.notices.push({code:'NSC-GEN-N03',message:'Candidates.',items:['#/first/[]','#/second/[]']});
   assert(canon(run(candidate).recordSetOptions)===canon(['#/first/[]','#/second/[]']),'FR-78: record-set options come from the candidate item ids');
   const absent={ok:false,contract:null,report:null,notices:[{code:'NSC-GEN-N09',message:'Fallback.'}],error:{code:'NSC-GEN-E07',message:'Refused.'}};
@@ -136,6 +149,7 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(NAMED.every(id=>tags.some(t=>t.name==='input'&&t.attrs.id===id&&(!t.attrs.type||t.attrs.type.toLowerCase()==='text')&&!t.attrs.value)),'FR-71: page has empty text inputs for system, contract id, entity name and decided by');
   const mainUrl=new URL('../playground/main.mjs',import.meta.url),mainSource=existsSync(fileURLToPath(mainUrl))?readFileSync(mainUrl,'utf8'):'';
   assert(NAMED.every(id=>mainSource.includes(id)),'FR-73: main.mjs reads each of the four inputs');
+  assert(mainSource!=='' && !/value\s*=\s*["']none["']/.test(mainSource) && !/[!=]==?\s*["']none["']|["']none["']\s*[!=]==?/.test(mainSource),'FR-78: main.mjs uses no option value "none" to stand for no key, and compares no key with "none"');
   // Helper text (§10): exact hint per control, linked by aria-describedby; exact placeholder per text input.
   const HELP=[
     ['delimiter-input','auto','Leave empty to detect comma, semicolon, tab or |. Type one character to force it, e.g. ; for a European Excel export.'],
