@@ -1,7 +1,9 @@
-// src/context.mjs -- module context (FR-2, FR-3, FR-4, FR-90, FR-34 admission, §4 defaults).
+// src/context.mjs -- module context (FR-2, FR-3, FR-4, FR-90, FR-100, FR-34 admission, §4 defaults).
 import { isWellFormed } from './ids.mjs';
+import { admit } from '../vendor/nsc-validator/src/admission.mjs';
 
 const HEX64 = /^[0-9a-f]{64}$/;
+const PIN_SHA256 = /^[A-Fa-f0-9]{64}$/;
 const STABLE_ID = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$/;
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/;
 
@@ -108,6 +110,112 @@ function readEntities(value) {
   return { entities: out };
 }
 
+// An array with the ordinary prototype, read position by position as own data properties.
+// Returns a fresh array of its elements, or null for anything else (a hole or an accessor included).
+function readList(value) {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return null;
+  const out = [];
+  const length = value.length;
+  for (let i = 0; i < length; i++) {
+    const slot = readOwn(value, String(i));
+    if (!slot.has || slot.accessor) return null;
+    out.push(slot.value);
+  }
+  return out;
+}
+
+// The members of a plain object: each among `required` and `optional`, every `required` one present,
+// each an own data property. Returns a fresh record of them, or null for anything else.
+function readMembers(obj, required, optional) {
+  if (!isPlainObject(obj)) return null;
+  const allowed = required.concat(optional);
+  for (const k of Reflect.ownKeys(obj)) {
+    if (typeof k !== 'string' || !allowed.includes(k)) return null;
+  }
+  const fields = {};
+  for (const k of allowed) {
+    const r = readOwn(obj, k);
+    if (r.accessor) return null;
+    if (r.has) fields[k] = r.value;
+  }
+  for (const k of required) {
+    if (!Object.hasOwn(fields, k)) return null;
+  }
+  return fields;
+}
+
+const REFERENCE_REQUIRED = ['attribute', 'target'];
+const REFERENCE_OPTIONAL = ['match', 'name'];
+const PIN_MEMBERS = ['contractId', 'sha256', 'entity'];
+const MATCH_MEMBERS = ['attribute', 'targetComponent'];
+
+// FR-100: the shape of the declarations only. The pin, the attribute and the target's identity
+// are the references step's (FR-101 to FR-103), so a well-shaped declaration naming nothing passes here.
+// Returns a fresh array of fresh declarations, in the order given, or an error message.
+function readReferences(value) {
+  const list = readList(value);
+  if (!list) return { message: 'context.references must be an array' };
+  const out = [];
+  const seen = new Set();
+  for (const d of list) {
+    const f = readMembers(d, REFERENCE_REQUIRED, REFERENCE_OPTIONAL);
+    if (!f) return { message: 'each reference declaration must be a plain object with attribute and target, optionally match and name, and no other member' };
+    if (!isNonEmptyString(f.attribute)) return { message: 'a reference declaration attribute must be a non-empty well-formed string' };
+    if (seen.has(f.attribute)) return { message: 'two reference declarations have the same attribute' };
+    seen.add(f.attribute);
+    const t = readMembers(f.target, PIN_MEMBERS, []);
+    if (!t) return { message: 'a reference declaration target must be a plain object with exactly contractId, sha256 and entity' };
+    if (!isNonEmptyString(t.contractId)) return { message: 'a reference declaration target.contractId must be a non-empty well-formed string' };
+    if (!isNonEmptyString(t.entity)) return { message: 'a reference declaration target.entity must be a non-empty well-formed string' };
+    if (typeof t.sha256 !== 'string' || !PIN_SHA256.test(t.sha256)) return { message: 'a reference declaration target.sha256 must be 64 hex characters' };
+    const fresh = { attribute: f.attribute, target: { contractId: t.contractId, sha256: t.sha256, entity: t.entity } };
+    const hasMatch = Object.hasOwn(f, 'match');
+    if (hasMatch) {
+      const entries = readList(f.match);
+      if (!entries || entries.length === 0) return { message: 'a reference declaration match must be a non-empty array' };
+      const match = [];
+      for (const e of entries) {
+        const m = readMembers(e, MATCH_MEMBERS, []);
+        if (!m) return { message: 'each match entry must be a plain object with exactly attribute and targetComponent' };
+        if (!isNonEmptyString(m.attribute) || !isNonEmptyString(m.targetComponent)) return { message: 'a match entry attribute and targetComponent must be non-empty well-formed strings' };
+        match.push({ attribute: m.attribute, targetComponent: m.targetComponent });
+      }
+      fresh.match = match;
+    }
+    if (Object.hasOwn(f, 'name')) {
+      if (!hasMatch) return { message: 'a reference declaration name is allowed only with match' };
+      if (!isNonEmptyString(f.name)) return { message: 'a reference declaration name must be a non-empty well-formed string' };
+      fresh.name = f.name;
+    }
+    out.push(fresh);
+  }
+  return { references: out };
+}
+
+// Whether the vendored validator admits a value (NSC-VAL v0.4 §4.2). admit throws Inadmissible otherwise.
+function admits(value) {
+  try {
+    admit(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// FR-100: each target is a plain object with a string contractId that the vendored admit accepts.
+// Returns a fresh array holding the targets as given, in the order given, or an error message.
+function readTargets(value) {
+  const list = readList(value);
+  if (!list) return { message: 'context.targets must be an array' };
+  for (const t of list) {
+    if (!isPlainObject(t)) return { message: 'each target must be a plain object' };
+    const id = readOwn(t, 'contractId');
+    if (!id.has || id.accessor || typeof id.value !== 'string') return { message: 'each target must have a string contractId' };
+    if (!admits(t)) return { message: 'each target must be a value the NSC validator admits (NSC-VAL v0.4 §4.2)' };
+  }
+  return { targets: list };
+}
+
 export function resolveContext(context) {
   try {
     if (!isPlainObject(context)) return e02('context must be a plain object');
@@ -142,6 +250,24 @@ export function resolveContext(context) {
       entities = r.entities;
     }
 
+    let references = [];
+    const refs = readOwn(context, 'references');
+    if (refs.accessor) return e02('context.references must be a data property');
+    if (refs.has) {
+      const r = readReferences(refs.value);
+      if (r.message) return e02(r.message);
+      references = r.references;
+    }
+
+    let targets = [];
+    const tgts = readOwn(context, 'targets');
+    if (tgts.accessor) return e02('context.targets must be a data property');
+    if (tgts.has) {
+      const r = readTargets(tgts.value);
+      if (r.message) return e02(r.message);
+      targets = r.targets;
+    }
+
     return {
       ctx: {
         name: values.name,
@@ -154,6 +280,8 @@ export function resolveContext(context) {
         key: 'key' in values ? values.key : null,
         decidedBy: 'decidedBy' in values ? values.decidedBy : 'caller',
         entities,
+        references,
+        targets,
       },
     };
   } catch {

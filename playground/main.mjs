@@ -1,6 +1,9 @@
 import { NSCGen } from '../src/nsc-gen.mjs';
 import { toViewModel } from './view-model.mjs';
 
+// playground/main.mjs -- NSC-GEN v0.5 §10, FR-70 to FR-79. The only file of the playground that touches the DOM,
+// and with the command line the only place a clock is read. Everything shown comes from toViewModel.
+
 const $ = id => document.getElementById(id);
 const sourceInput = $('source-input');
 const sourceFile = $('source-file');
@@ -24,21 +27,21 @@ const showReportBtn = $('show-report');
 const copyBtn = $('copy-output');
 const downloadBtn = $('download-output');
 
+const FIXTURE_DIR = 'test/fixtures/';
+// FR-72: jira-users.json comes with its declarations, so the button shows Annex C.
+const FIXTURE_ENTITIES = { 'jira-users.json': 'jira-users.entities.json' };
+const COLUMNS = ['entity', 'name', 'kind', 'max', 'locator', 'present', 'multi-line'];
+const COPY_LABEL = copyBtn.textContent || 'Copy';
+
+// FR-71, FR-72: bytes are shown decoded as UTF-8 exactly as read, so a byte-order mark is kept, not stripped.
+const decodeUtf8 = bytes => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+
 let currentBytes = null;
 let currentText = '';
 let currentName = 'pasted';
 let lastViewModel = null;
-let lastResult = null;
 let shown = 'contract';
-let wasSampled = false;
-
-function resetSelects() {
-  keySelect.innerHTML = '<option value="none">none</option>';
-  keySelect.value = 'none';
-  recordSetSelect.innerHTML = '<option value="">(auto)</option>';
-  recordSetSelect.value = '';
-  hideRecordSet();
-}
+let copyTimer = null;
 
 function hideRecordSet() {
   recordSetField.classList.add('hidden');
@@ -48,6 +51,24 @@ function showRecordSet() {
   recordSetField.classList.remove('hidden');
 }
 
+// FR-78: a choice made for one input is never applied to another.
+function resetSelects() {
+  keySelect.innerHTML = '<option value="none">none</option>';
+  keySelect.value = 'none';
+  recordSetSelect.innerHTML = '<option value="">(auto)</option>';
+  recordSetSelect.value = '';
+  hideRecordSet();
+}
+
+function addOption(select, value) {
+  const opt = document.createElement('option');
+  opt.value = value;
+  opt.textContent = value;
+  select.appendChild(opt);
+}
+
+// FR-73: each member exactly as typed, and only when its input is not empty, so the library's default applies.
+// No sample member: BIBSS sampling stays off (FR-6), so a result here is never sampled.
 function buildOptions() {
   const opts = { name: currentName, generatedAt: new Date().toISOString() };
   if (delimiterInput.value !== '') opts.delimiter = delimiterInput.value;
@@ -55,120 +76,126 @@ function buildOptions() {
   if (contractIdInput.value !== '') opts.contractId = contractIdInput.value;
   if (entityNameInput.value !== '') opts.entityName = entityNameInput.value;
   if (decidedByInput.value !== '') opts.decidedBy = decidedByInput.value;
-  // FR-73: JSON is passed parsed; text that is not JSON is passed as it is, and the library refuses it (E02).
+  // JSON is passed parsed; text that is not JSON is passed as it is, and the library refuses it (E02).
   if (entitiesInput.value.trim() !== '') {
     try { opts.entities = JSON.parse(entitiesInput.value); } catch { opts.entities = entitiesInput.value; }
   }
   const k = keySelect.value;
   if (k && k !== 'none') opts.key = k;
   const r = recordSetSelect.value;
-  if (r && r !== '') opts.recordSet = r;
-  opts.sample = false;
+  if (r !== '') opts.recordSet = r;
   return opts;
 }
 
 function generate() {
   if (currentBytes === null && currentText === '') return;
   const input = currentBytes !== null ? currentBytes : currentText;
+  const options = buildOptions();
   let result;
   try {
-    result = NSCGen.fromSource(input, buildOptions());
+    result = NSCGen.fromSource(input, options);
   } catch (e) {
-    result = { ok: false, contract: null, report: null, notices: [], error: { code: 'NSC-GEN-E99', message: String(e && e.message || e) } };
+    result = { ok: false, contract: null, report: null, notices: [], error: { code: 'NSC-GEN-E99', message: String((e && e.message) || e) } };
   }
-  lastResult = result;
-  wasSampled = false;
-  render(result);
+  render(result, options.recordSet !== undefined);
 }
 
-function render(result) {
-  const vm = toViewModel(result, { sampled: wasSampled });
+function renderTable(rows) {
+  attributesEl.innerHTML = '';
+  if (rows.length === 0) return;
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const htr = document.createElement('tr');
+  for (const h of COLUMNS) {
+    const th = document.createElement('th');
+    th.textContent = h;
+    htr.appendChild(th);
+  }
+  thead.appendChild(htr);
+  table.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    for (const cell of row) {
+      const td = document.createElement('td');
+      td.textContent = cell;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  attributesEl.appendChild(table);
+}
+
+function renderNotices(notices) {
+  noticesEl.innerHTML = '';
+  if (!notices || notices.length === 0) {
+    const p = document.createElement('p');
+    p.textContent = 'No notices';
+    noticesEl.appendChild(p);
+    return;
+  }
+  const ul = document.createElement('ul');
+  for (const n of notices) {
+    const li = document.createElement('li');
+    const code = document.createElement('span');
+    code.className = 'code';
+    code.textContent = n.code;
+    li.appendChild(code);
+    li.appendChild(document.createTextNode(' ' + n.message));
+    if (n.items && n.items.length > 0) {
+      li.appendChild(document.createTextNode(' \u2014 ' + n.items.join(', ')));
+    }
+    ul.appendChild(li);
+  }
+  noticesEl.appendChild(ul);
+}
+
+function render(result, recordSetPassed) {
+  const vm = toViewModel(result, { sampled: false });
   lastViewModel = vm;
 
   verdictEl.textContent = vm.verdict;
   verdictEl.setAttribute('data-verdict', vm.verdictKey);
   summaryEl.textContent = vm.summary;
+  renderTable(vm.rows);
+  renderNotices(vm.notices);
 
-  attributesEl.innerHTML = '';
-  if (vm.rows.length > 0) {
-    const table = document.createElement('table');
-    const thead = document.createElement('thead');
-    const htr = document.createElement('tr');
-    for (const h of ['entity', 'name', 'kind', 'max', 'locator', 'present', 'multi-line']) {
-      const th = document.createElement('th');
-      th.textContent = h;
-      htr.appendChild(th);
-    }
-    thead.appendChild(htr);
-    table.appendChild(thead);
-    const tbody = document.createElement('tbody');
-    for (const row of vm.rows) {
-      const tr = document.createElement('tr');
-      for (const cell of row) {
-        const td = document.createElement('td');
-        td.textContent = cell;
-        tr.appendChild(td);
-      }
-      tbody.appendChild(tr);
-    }
-    table.appendChild(tbody);
-    attributesEl.appendChild(table);
-  }
-
-  noticesEl.innerHTML = '';
-  if (!vm.notices || vm.notices.length === 0) {
-    const p = document.createElement('p');
-    p.textContent = 'No notices';
-    noticesEl.appendChild(p);
-  } else {
-    const ul = document.createElement('ul');
-    for (const n of vm.notices) {
-      const li = document.createElement('li');
-      const code = document.createElement('span');
-      code.className = 'code';
-      code.textContent = n.code;
-      li.appendChild(code);
-      li.appendChild(document.createTextNode(' ' + n.message));
-      if (n.items && n.items.length > 0) {
-        li.appendChild(document.createTextNode(' \u2014 ' + n.items.join(', ')));
-      }
-      ul.appendChild(li);
-    }
-    noticesEl.appendChild(ul);
-  }
-
-  if (result.ok && result.contract) {
+  // FR-78: the selects are filled after a successful run.
+  if (result && result.ok && result.contract) {
     const prevKey = keySelect.value;
     keySelect.innerHTML = '';
-    for (const name of vm.keyOptions) {
-      const opt = document.createElement('option');
-      opt.value = name;
-      opt.textContent = name;
-      keySelect.appendChild(opt);
-    }
-    if ([...keySelect.options].some(o => o.value === prevKey)) keySelect.value = prevKey;
-    else keySelect.value = 'none';
+    for (const name of vm.keyOptions) addOption(keySelect, name);
+    keySelect.value = vm.keyOptions.includes(prevKey) ? prevKey : 'none';
 
-    if (vm.recordSetOptions && vm.recordSetOptions.length > 0) {
-      const prevRs = recordSetSelect.value;
-      recordSetSelect.innerHTML = '<option value="">(auto)</option>';
-      for (const id of vm.recordSetOptions) {
-        const opt = document.createElement('option');
-        opt.value = id;
-        opt.textContent = id;
-        recordSetSelect.appendChild(opt);
+    // FR-12 raises N03 only when no recordSet is passed, so a run with a chosen record set keeps the select as it
+    // is, with its candidates and (auto), and the choice can still be changed back.
+    if (!recordSetPassed) {
+      if (vm.recordSetOptions.length > 0) {
+        recordSetSelect.innerHTML = '<option value="">(auto)</option>';
+        for (const id of vm.recordSetOptions) addOption(recordSetSelect, id);
+        recordSetSelect.value = '';
+        showRecordSet();
+      } else {
+        hideRecordSet();
       }
-      if ([...recordSetSelect.options].some(o => o.value === prevRs)) recordSetSelect.value = prevRs;
-      else recordSetSelect.value = '';
-      showRecordSet();
-    } else {
-      hideRecordSet();
     }
   }
 
   showRaw();
 }
 
+function showFailure(message) {
+  lastViewModel = null;
+  verdictEl.textContent = '';
+  verdictEl.removeAttribute('data-verdict');
+  summaryEl.textContent = message;
+  attributesEl.innerHTML = '';
+  noticesEl.innerHTML = '';
+  rawOutput.textContent = '';
+}
+
+// FR-79
 function showRaw() {
   if (!lastViewModel) { rawOutput.textContent = ''; return; }
   rawOutput.textContent = shown === 'contract' ? lastViewModel.contractText : lastViewModel.reportText;
@@ -181,10 +208,12 @@ copyBtn.addEventListener('click', async () => {
   const text = rawOutput.textContent || '';
   try {
     await navigator.clipboard.writeText(text);
-    const prev = copyBtn.textContent;
-    copyBtn.textContent = 'Copied';
-    setTimeout(() => { copyBtn.textContent = prev; }, 2000);
-  } catch {}
+  } catch {
+    return;
+  }
+  copyBtn.textContent = 'Copied';
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copyBtn.textContent = COPY_LABEL; }, 2000);
 });
 
 downloadBtn.addEventListener('click', () => {
@@ -202,7 +231,8 @@ downloadBtn.addEventListener('click', () => {
 
 generateButton.addEventListener('click', generate);
 keySelect.addEventListener('change', generate);
-recordSetSelect.addEventListener('change', generate);
+// A key chosen for one record set is not carried to another.
+recordSetSelect.addEventListener('change', () => { keySelect.value = 'none'; generate(); });
 
 sourceInput.addEventListener('input', () => {
   currentText = sourceInput.value;
@@ -214,46 +244,48 @@ sourceInput.addEventListener('input', () => {
 sourceFile.addEventListener('change', async () => {
   const file = sourceFile.files && sourceFile.files[0];
   if (!file) return;
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bytes;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    showFailure('Could not read ' + file.name);
+    return;
+  }
   currentBytes = bytes;
   currentName = file.name;
-  try { currentText = new TextDecoder('utf-8').decode(bytes); } catch { currentText = ''; }
+  currentText = decodeUtf8(bytes);
   sourceInput.value = currentText;
   entitiesInput.value = '';
   resetSelects();
   generate();
 });
 
-// FR-72: jira-users.json comes with its declarations, so the button shows Annex C.
-const FIXTURE_ENTITIES = { 'jira-users.json': 'jira-users.entities.json' };
+// FR-72: the only fetch calls in the page.
+async function fetchOk(path) {
+  const resp = await fetch(path);
+  if (!resp.ok) throw new Error(String(resp.status));
+  return resp;
+}
 
 async function loadFixture(name) {
   resetSelects();
   entitiesInput.value = '';
-  let path = 'test/fixtures/' + name;
+  let path = FIXTURE_DIR + name;
   try {
-    const resp = await fetch(path);
-    if (!resp.ok) throw new Error(resp.statusText);
-    const bytes = new Uint8Array(await resp.arrayBuffer());
+    const bytes = new Uint8Array(await (await fetchOk(path)).arrayBuffer());
     currentBytes = bytes;
     currentName = name;
-    currentText = new TextDecoder('utf-8').decode(bytes);
+    currentText = decodeUtf8(bytes);
     sourceInput.value = currentText;
     if (FIXTURE_ENTITIES[name]) {
-      path = 'test/fixtures/' + FIXTURE_ENTITIES[name];
-      const decl = await fetch(path);
-      if (!decl.ok) throw new Error(decl.statusText);
-      entitiesInput.value = await decl.text();
+      path = FIXTURE_DIR + FIXTURE_ENTITIES[name];
+      entitiesInput.value = await (await fetchOk(path)).text();
     }
-    generate();
   } catch {
-    verdictEl.textContent = '';
-    verdictEl.removeAttribute('data-verdict');
-    summaryEl.textContent = '';
-    attributesEl.innerHTML = '';
-    noticesEl.innerHTML = '';
-    rawOutput.textContent = 'Could not load ' + path;
+    showFailure('Could not load ' + path);
+    return;
   }
+  generate();
 }
 
 for (const btn of document.querySelectorAll('button[data-fixture]')) {

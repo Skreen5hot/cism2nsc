@@ -10,12 +10,14 @@ h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
 label { display: block; margin-top: 0.5rem; font-weight: 600; }
 input, textarea, select, button { font: inherit; box-sizing: border-box; }
 input[type=text], select, textarea { width: 100%; padding: 0.25rem; }
+input[type=file] { max-width: 100%; }
 textarea { height: 10rem; font-family: ui-monospace, monospace; }
 #entities-input { height: 4rem; }
 .hint { color: #555; font-size: 0.85rem; margin: 0.15rem 0 0.25rem; }
 button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
 #verdict[data-verdict=ready] { color: #0a6; font-weight: 700; }
 #verdict[data-verdict=refused] { color: #a30; font-weight: 700; }
+#verdict, #summary, #notices li { overflow-wrap: anywhere; }
 #attributes { overflow-x: auto; margin-top: 0.5rem; }
 #attributes table { border-collapse: collapse; width: 100%; }
 #attributes th, #attributes td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }

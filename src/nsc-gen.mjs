@@ -5,12 +5,17 @@ import { mapAttributes } from './mapping.mjs';
 import { planEntities, mapEntities } from './entities.mjs';
 import { applyIdentity } from './identity.mjs';
 import { assembleContract } from './assemble.mjs';
+import { applyReferences } from './references.mjs';
 import { NSCValidator } from '../vendor/nsc-validator/src/nsc-validator.mjs';
 import { canonicalize } from '../vendor/nsc-validator/src/jcs.mjs';
 import { sha256Hex } from '../vendor/nsc-validator/vendor/sha256.mjs';
 import { BIBSS } from '../vendor/bibss/src/bibss.mjs';
 
-const BUILD = 'nsc-gen/1.2.0';
+// FR-109 (G25): the build string of v0.5.
+const BUILD = 'nsc-gen/1.3.0';
+
+// FR-63: N11's items are attribute ids, written exactly as the contract writes them.
+const N11 = 'NSC-GEN-N11';
 
 function toMessage(value) {
   if (typeof value === 'string') return value;
@@ -22,12 +27,23 @@ function toMessage(value) {
   }
 }
 
+function describe(e) {
+  try {
+    if (e && typeof e === 'object' && typeof e.message === 'string') return e.message;
+    return String(e);
+  } catch {
+    return 'unknown';
+  }
+}
+
 // FR-63: one notice per code. With declared entities a code can arise twice (record and declared
 // objects); its items are merged and put in CISM order.
 function mergeNotices(notices, cism) {
   const order = new Map();
+  const visited = new Set();
   (function walk(n) {
-    if (!n || typeof n !== 'object') return;
+    if (!n || typeof n !== 'object' || visited.has(n)) return;
+    visited.add(n);
     if (typeof n.id === 'string' && !order.has(n.id)) order.set(n.id, order.size);
     if (Array.isArray(n.properties)) for (const e of n.properties) walk(e && e.target);
     if (n.itemType) walk(n.itemType);
@@ -36,7 +52,9 @@ function mergeNotices(notices, cism) {
   for (const n of notices) {
     const prev = byCode.get(n.code);
     if (!prev) { byCode.set(n.code, { ...n, items: Array.isArray(n.items) ? n.items.slice() : undefined }); continue; }
-    for (const id of n.items || []) if (!prev.items.includes(id)) prev.items.push(id);
+    if (!Array.isArray(n.items)) continue;
+    if (!prev.items) prev.items = [];
+    for (const id of n.items) if (!prev.items.includes(id)) prev.items.push(id);
   }
   const rank = (id) => (order.has(id) ? order.get(id) : Number.MAX_SAFE_INTEGER);
   return [...byCode.values()].map((n) => {
@@ -46,6 +64,7 @@ function mergeNotices(notices, cism) {
   });
 }
 
+// FR-63: ordered by code; items are CISM node ids written by FR-57, except N11's attribute ids.
 function orderNotices(notices) {
   const list = Array.isArray(notices) ? notices.slice() : [];
   list.sort((a, b) => {
@@ -55,7 +74,9 @@ function orderNotices(notices) {
   });
   return list.map((n) => {
     const out = { code: n.code, message: toMessage(n.message) };
-    if (Array.isArray(n.items)) out.items = n.items.map((id) => writeNodeId(id));
+    if (Array.isArray(n.items)) {
+      out.items = n.code === N11 ? n.items.slice() : n.items.map((id) => writeNodeId(id));
+    }
     return out;
   });
 }
@@ -128,7 +149,7 @@ function runGenerate(cism, context) {
 
   // FR-9: declared entities (E10, E12, E11, E13) before the record entity is mapped.
   let declared = null;
-  if (ctx.entities.length > 0) {
+  if (Array.isArray(ctx.entities) && ctx.entities.length > 0) {
     const plans = planEntities(cism, rs, ctx, format);
     if (plans.error) return refusal(plans.error.code, plans.error.message, notices);
     declared = mapEntities(plans, rs, ctx);
@@ -168,15 +189,40 @@ function runGenerate(cism, context) {
     declared,
     build: BUILD,
   });
+  if (!assembled || typeof assembled !== 'object' || !assembled.contract) {
+    return refusal('NSC-GEN-E99', 'assembly returned no contract', notices);
+  }
   if (Array.isArray(assembled.notices)) {
     for (const n of assembled.notices) notices.push(n);
   }
 
-  const contract = assembled.contract;
+  // FR-62, FR-63: one notice per code; with declared entities a code can arise in the record
+  // entity and in a declared one.
+  const gathered = declared ? mergeNotices(notices, cism) : notices;
+
+  // FR-9: the declared references, after the identity and the assembly, before the digest
+  // (FR-101 to FR-106, FR-108). With no declaration the contract comes back unchanged.
+  const referenced = applyReferences(assembled.contract, ctx);
+  if (!referenced || typeof referenced !== 'object') {
+    return refusal('NSC-GEN-E99', 'the references step returned no result', gathered);
+  }
+  if (referenced.error) {
+    // FR-62: E14 to E16 carry the notices of every step that finished, and no N11.
+    return refusal(referenced.error.code, referenced.error.message, gathered);
+  }
+  const contract = referenced.contract;
+  const all = gathered.concat(Array.isArray(referenced.notices) ? referenced.notices : []);
+
+  // FR-54: the digest is computed last, with the vendored hash.
   contract.provenance.contractSha256 = NSCValidator.hash(contract);
 
+  // FR-60, FR-107: the exit check validates the serialized contract, with the supplied targets
+  // when a reference is declared, and with no option otherwise.
   const text = canonicalize(contract);
-  const report = NSCValidator.validate(text);
+  const declaresReference = Array.isArray(ctx.references) && ctx.references.length > 0;
+  const report = declaresReference
+    ? NSCValidator.validate(text, { targets: Array.isArray(ctx.targets) ? ctx.targets.slice() : [] })
+    : NSCValidator.validate(text);
   const ready = !!(
     report &&
     report.valid === true &&
@@ -184,24 +230,16 @@ function runGenerate(cism, context) {
     report.readiness.status === 'ready'
   );
   if (!ready) {
+    // FR-61: a defect in NSC-GEN, never a fault of the input; the report is attached.
     return refusal(
       'NSC-GEN-E99',
       'exit check refused the generated contract',
-      notices,
+      all,
       report,
     );
   }
 
-  return success(contract, report, declared ? mergeNotices(notices, cism) : notices);
-}
-
-function generate(cism, context) {
-  try {
-    return runGenerate(cism, context);
-  } catch (e) {
-    const message = e && e.message ? String(e.message) : String(e);
-    return refusal('NSC-GEN-E99', 'unexpected exception: ' + message, []);
-  }
+  return success(contract, report, all);
 }
 
 function runFromSource(input, options) {
@@ -222,8 +260,10 @@ function runFromSource(input, options) {
     );
   }
 
+  // FR-5: the digest of the complete input bytes.
   const sha256 = sha256Hex(bytes);
 
+  // FR-6: sampling off unless sample is true; a given delimiter skips detection.
   const config = {};
   if (opts.sample !== true) config.sampleSize = Number.MAX_SAFE_INTEGER;
   if (Object.prototype.hasOwnProperty.call(opts, 'delimiter')) {
@@ -235,6 +275,7 @@ function runFromSource(input, options) {
     inferred && Array.isArray(inferred.diagnostics) ? inferred.diagnostics : [];
   const cism = inferred ? inferred.cism : null;
 
+  // FR-7: no CISM is E08, with BIBSS's diagnostics.
   if (!cism) {
     return refusal('NSC-GEN-E08', 'BIBSS returned no CISM', [], null, diagnostics);
   }
@@ -251,21 +292,27 @@ function runFromSource(input, options) {
   return result;
 }
 
-function fromSource(input, options) {
-  try {
-    return runFromSource(input, options);
-  } catch (e) {
-    const message = e && e.message ? String(e.message) : String(e);
-    return refusal(
-      'NSC-GEN-E99',
-      'unexpected exception: ' + message,
-      [],
-      null,
-      [],
-    );
-  }
+// FR-8: one guard for both entry points. An unexpected exception is returned as E99, never thrown.
+function guard(run, fromSourceCall) {
+  return function guarded(...args) {
+    try {
+      return run(...args);
+    } catch (e) {
+      return refusal(
+        'NSC-GEN-E99',
+        'unexpected exception: ' + describe(e),
+        [],
+        null,
+        fromSourceCall ? [] : undefined,
+      );
+    }
+  };
 }
 
+const generate = guard(runGenerate, false);
+const fromSource = guard(runFromSource, true);
+
+// FR-55: the RFC 8785 canonical form, with the vendored canonicalizer.
 function serialize(contract) {
   return canonicalize(contract);
 }
