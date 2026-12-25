@@ -32,6 +32,13 @@ const FIXTURE_DIR = 'test/fixtures/';
 const FIXTURE_ENTITIES = { 'jira-users.json': 'jira-users.entities.json' };
 const COLUMNS = ['entity', 'name', 'kind', 'max', 'locator', 'present', 'multi-line'];
 const COPY_LABEL = copyBtn.textContent || 'Copy';
+// FR-78: the no-key option is the empty string, shown as none, and passes no key. Every other option is shown and
+// valued as the field's name, so a field named none is an option of its own.
+const NO_KEY = '';
+const NO_KEY_LABEL = 'none';
+// FR-78: the first record-set option, selected by default, passes no recordSet, so FR-12 chooses.
+const AUTO = '';
+const AUTO_LABEL = '(auto)';
 
 // FR-71, FR-72: bytes are shown decoded as UTF-8 exactly as read, so a byte-order mark is kept, not stripped.
 const decodeUtf8 = bytes => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
@@ -51,20 +58,22 @@ function showRecordSet() {
   recordSetField.classList.remove('hidden');
 }
 
-// FR-78: a choice made for one input is never applied to another.
-function resetSelects() {
-  keySelect.innerHTML = '<option value="none">none</option>';
-  keySelect.value = 'none';
-  recordSetSelect.innerHTML = '<option value="">(auto)</option>';
-  recordSetSelect.value = '';
-  hideRecordSet();
-}
-
-function addOption(select, value) {
+function addOption(select, value, label) {
   const opt = document.createElement('option');
   opt.value = value;
-  opt.textContent = value;
+  opt.textContent = label === undefined ? value : label;
   select.appendChild(opt);
+}
+
+// FR-78: a choice made for one input is never applied to another.
+function resetSelects() {
+  keySelect.innerHTML = '';
+  addOption(keySelect, NO_KEY, NO_KEY_LABEL);
+  keySelect.value = NO_KEY;
+  recordSetSelect.innerHTML = '';
+  addOption(recordSetSelect, AUTO, AUTO_LABEL);
+  recordSetSelect.value = AUTO;
+  hideRecordSet();
 }
 
 // FR-73: each member exactly as typed, and only when its input is not empty, so the library's default applies.
@@ -81,9 +90,9 @@ function buildOptions() {
     try { opts.entities = JSON.parse(entitiesInput.value); } catch { opts.entities = entitiesInput.value; }
   }
   const k = keySelect.value;
-  if (k && k !== 'none') opts.key = k;
+  if (k !== NO_KEY) opts.key = k;
   const r = recordSetSelect.value;
-  if (r !== '') opts.recordSet = r;
+  if (r !== AUTO) opts.recordSet = r;
   return opts;
 }
 
@@ -161,20 +170,22 @@ function render(result, recordSetPassed) {
   renderTable(vm.rows);
   renderNotices(vm.notices);
 
-  // FR-78: the selects are filled after a successful run.
+  // FR-78: the selects are filled after a successful run. The view model's first key option is the empty string,
+  // standing for no key; it is shown as none.
   if (result && result.ok && result.contract) {
     const prevKey = keySelect.value;
     keySelect.innerHTML = '';
-    for (const name of vm.keyOptions) addOption(keySelect, name);
-    keySelect.value = vm.keyOptions.includes(prevKey) ? prevKey : 'none';
+    for (const name of vm.keyOptions) addOption(keySelect, name, name === NO_KEY ? NO_KEY_LABEL : name);
+    keySelect.value = vm.keyOptions.includes(prevKey) ? prevKey : NO_KEY;
 
     // FR-12 raises N03 only when no recordSet is passed, so a run with a chosen record set keeps the select as it
     // is, with its candidates and (auto), and the choice can still be changed back.
     if (!recordSetPassed) {
       if (vm.recordSetOptions.length > 0) {
-        recordSetSelect.innerHTML = '<option value="">(auto)</option>';
+        recordSetSelect.innerHTML = '';
+        addOption(recordSetSelect, AUTO, AUTO_LABEL);
         for (const id of vm.recordSetOptions) addOption(recordSetSelect, id);
-        recordSetSelect.value = '';
+        recordSetSelect.value = AUTO;
         showRecordSet();
       } else {
         hideRecordSet();
@@ -232,7 +243,7 @@ downloadBtn.addEventListener('click', () => {
 generateButton.addEventListener('click', generate);
 keySelect.addEventListener('change', generate);
 // A key chosen for one record set is not carried to another.
-recordSetSelect.addEventListener('change', () => { keySelect.value = 'none'; generate(); });
+recordSetSelect.addEventListener('change', () => { keySelect.value = NO_KEY; generate(); });
 
 sourceInput.addEventListener('input', () => {
   currentText = sourceInput.value;

@@ -3,6 +3,10 @@
 // playground/main.mjs renders what it returns.
 
 const CANDIDATES = 'NSC-GEN-N03';
+// FR-78: the first key option, standing for no key. No eligible name is empty (an empty CSV header is E06, FR-24, and
+// an empty JSON name at the record node is left out with N06, FR-26), so it never collides with a field's name, and a
+// field whose name is the word none is an option of its own.
+const NO_KEY = '';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const listOf = (v) => (Array.isArray(v) ? v : []);
@@ -121,13 +125,13 @@ function rowsOf(contract, entities) {
   return rows;
 }
 
-// FR-78: none first, then each name held by exactly one attribute of the record entity, of kind other than object
-// and reference, with max 1.
+// FR-78: the empty string first, standing for no key, then each name held by exactly one attribute of the record
+// entity, of kind other than object and reference, with max 1, valued as itself.
 function keyOptionsOf(entity) {
   const attributes = attributesOf(entity);
   const holders = new Map();
   for (const a of attributes) if (typeof a.name === 'string') holders.set(a.name, (holders.get(a.name) || 0) + 1);
-  const options = ['none'];
+  const options = [NO_KEY];
   for (const a of attributes) {
     if (typeof a.name !== 'string' || holders.get(a.name) !== 1 || options.includes(a.name)) continue;
     const value = isObject(a.value) ? a.value : {};
@@ -166,7 +170,7 @@ function build(result, options) {
     summary: ready ? summaryOf(contract, entities, sampled) : '',
     rows: ready ? rowsOf(contract, entities) : [],
     notices,
-    keyOptions: ready ? keyOptionsOf(entities[0]) : ['none'],
+    keyOptions: ready ? keyOptionsOf(entities[0]) : [NO_KEY],
     recordSetOptions: recordSetOptionsOf(notices),
     contractText: pretty(r.contract),
     reportText: pretty(r.report),
@@ -183,7 +187,7 @@ export function toViewModel(result, options) {
       summary: '',
       rows: [],
       notices: [],
-      keyOptions: ['none'],
+      keyOptions: [NO_KEY],
       recordSetOptions: [],
       contractText: '',
       reportText: '',
