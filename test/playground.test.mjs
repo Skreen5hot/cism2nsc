@@ -2,12 +2,15 @@
 // NSC-GEN v0.5 (docs/NSC-GEN-V0.5-SPEC.md): FR-76's multi-line cell is the sum of the counts of the multiline entries that
 // name the row's attribute (G26); a reference to another contract reads "reference to <entity> in <contractId>"; an
 // attribute with no source and no evidence (FR-104's match form) has empty locator and present cells.
+// NSC-GEN v0.5.1 (docs/NSC-GEN-V0.5.1-SPEC.md, T-26): the page declares references and holds their targets (G27); with a
+// held target that matches the pin, the kind names the target's entity and key (G28); toTargetsView lists each target
+// with its contractId, digest, entities and keys, and the attributes that pin it (G29).
 import {assert} from './_assert.mjs';
 import {existsSync,readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const SRC=new URL('../playground/view-model.mjs',import.meta.url);
 if(existsSync(fileURLToPath(SRC))) {
-  const {toViewModel}=await import(SRC.href);
+  const {toViewModel,toTargetsView}=await import(SRC.href);
   const {NSCValidator:V}=await import('../vendor/nsc-validator/src/nsc-validator.mjs');
   const {BIBSS}=await import('../vendor/bibss/src/bibss.mjs');
   const {sha256Hex}=await import('../vendor/nsc-validator/vendor/sha256.mjs');
@@ -98,6 +101,80 @@ if(existsSync(fileURLToPath(SRC))) {
       ['User','active','boolean','1','$.active','1 of 5',''],
     ]),'FR-76 T-14: the multi-line column shows 1 for the issue\'s fields.summary and 3 (1 + 2) for User\'s displayName, the sum of the entries naming it (G26)');
   }
+  {
+    // T-26 (v0.5.1): FR-76's kind text with a held target, and FR-111 to FR-114's targets view.
+    const customers=JSON.parse(read('customers')),accounts=JSON.parse(read('accounts'));
+    const C={name:'customers.contract.json',contract:customers},A={name:'accounts.contract.json',contract:accounts};
+    const CUST='0b659b18ac7aa5bff0f84f28d4da958595473b1dd6226e119e31c9101c2369a1',ACC='643fe1d7f8e963016321d61ed40ef09ac8ec2839024010a98acaedaeb79ea1ff';
+    const tv=(targets,contract)=>{if(typeof toTargetsView!=='function'){assert(false,'FR-114: view-model.mjs exports toTargetsView');return [];}try{return toTargetsView(targets,contract);}catch{assert(false,'FR-114: toTargetsView returns without throwing');return [];}};
+    const resultOf=(name,targets)=>{const contract=JSON.parse(read(name));return {ok:true,contract,report:V.validate(contract,{targets}),notices:[],error:null};};
+    const orders=resultOf('orders',[customers]),lines=resultOf('lines',[accounts]);
+    {
+      const before=canon([orders,C]),vm=run(orders,{sampled:false,targets:[C]});
+      assert(canon(vm.rows?.[1])===canon(['order','Customer ID','reference to customer (key Customer ID) in nsc:example:customers','1','Customer ID','3 of 3','']),'FR-76 T-26: with customers.contract.json held, the reference names the target\'s entity and key (G28)');
+      assert(canon(vm.targets)===canon([{name:'customers.contract.json',contractId:'nsc:example:customers',sha256:CUST,entities:['customer (ent:#), key Customer ID'],pinnedBy:['Customer ID']}]),'FR-113 FR-114 T-26: the targets view lists customers.contract.json with its contractId, digest, entity and key, pinned by Customer ID');
+      assert(canon([orders,C])===before,'FR-114: the view model leaves its result and the held targets unchanged');
+    }
+    {
+      const vm=run(lines,{sampled:false,targets:[A]});
+      assert(vm.rows?.[4]?.[2]==='reference to account (key Account Number + Line Code) in nsc:example:accounts','FR-76 FR-112 T-26: a reference by match names the composite key, its components joined by " + "');
+      assert(canon(vm.targets)===canon([{name:'accounts.contract.json',contractId:'nsc:example:accounts',sha256:ACC,entities:['account (ent:#), key Account Number + Line Code'],pinnedBy:['account']}]),'FR-113 T-26: accounts.contract.json is listed with its composite key, pinned by account');
+    }
+    {
+      const none=run(orders),other=run(orders,{sampled:false,targets:[A]}),two=run(orders,{sampled:false,targets:[A,C]});
+      assert(none.rows?.[1]?.[2]==='reference to ent:# in nsc:example:customers' && canon(none.targets)===canon([]),'FR-76 FR-114 T-26: without the targets option the kind reads as pinned, and the targets view is empty');
+      assert(other.rows?.[1]?.[2]==='reference to ent:# in nsc:example:customers' && canon(other.targets?.map(t=>t.pinnedBy))===canon([[]]),'FR-111 T-26: a held target that matches no pin is pinned by nothing, and the kind reads as pinned');
+      assert(canon(two.targets?.map(t=>[t.name,t.pinnedBy]))===canon([['accounts.contract.json',[]],['customers.contract.json',['Customer ID']]]),'FR-113 T-26: two targets are listed in the order given');
+    }
+    {
+      // FR-111, FR-113 (REV-2026-12-28-001 RV-02): the digest is part of the match, and only the first matching target
+      // is pinned. The copy keeps the contractId and the entity id, but its renamed entity gives it another digest.
+      const copy=structuredClone(customers);copy.entities[0].name='client';copy.provenance.contractSha256=V.hash(copy);
+      const K={name:'copy.contract.json',contract:copy},C1={name:'first.contract.json',contract:customers},C2={name:'second.contract.json',contract:customers};
+      assert(V.hash(copy)!==CUST,'T-26: the renamed copy has a digest of its own');
+      const alone=run(orders,{sampled:false,targets:[K]}),three=run(orders,{sampled:false,targets:[K,C1,C2]});
+      assert(alone.rows?.[1]?.[2]==='reference to ent:# in nsc:example:customers' && canon(alone.targets?.map(t=>t.pinnedBy))===canon([[]]),'FR-111 T-26: a target with the pinned contractId and entity but another digest does not match');
+      assert(three.rows?.[1]?.[2]==='reference to customer (key Customer ID) in nsc:example:customers','FR-111 T-26: the kind names the entity of the first target whose digest matches, not the renamed copy');
+      assert(canon(three.targets?.map(t=>t.pinnedBy))===canon([[],['Customer ID'],[]]),'FR-113 T-26: only the first held target that matches is pinned; the copy and the second match are not');
+    }
+    {
+      const upper=structuredClone(orders);upper.contract.entities[0].attributes[1].value.targetEntity.contract.sha256=CUST.toUpperCase();
+      const vm=run(upper,{sampled:false,targets:[C]});
+      assert(vm.rows?.[1]?.[2]==='reference to customer (key Customer ID) in nsc:example:customers' && canon(vm.targets?.[0]?.pinnedBy)===canon(['Customer ID']),'FR-111 T-26: a pin written in upper-case hex still matches its target');
+    }
+    {
+      const prov=structuredClone(customers);prov.entities[0].identity={strategy:'provisional',components:['att:#/Customer%20ID']};
+      const ghost=structuredClone(accounts);ghost.entities[0].identity.components=['att:#/Account%20Number','att:#/Missing'];
+      const views=tv([{name:'list.json',contract:[1,2]},{name:'prov.json',contract:prov},{name:'ghost.json',contract:ghost}],null);
+      assert(Array.isArray(views)&&views.length===3&&views.every(v=>typeof v?.sha256==='string'&&canon(v.pinnedBy)===canon([])),'FR-114 T-26: one view per target, each with a digest string, and pinned by nothing with no contract');
+      assert(views[0]?.name==='list.json'&&views[0]?.contractId===''&&canon(views[0]?.entities)===canon([]),'FR-114 T-26: a target that is not a plain object has no contractId and no entities');
+      assert(canon(views[1]?.entities)===canon(['customer (ent:#), no key (provisional)']),'FR-112 T-26: a provisional entity is written with no key');
+      assert(canon(views[2]?.entities)===canon(['account (ent:#), key Account Number + att:#/Missing']),'FR-112 T-26: a component that no attribute holds is written as its id');
+    }
+    {
+      // FR-114 (REV-2026-12-28-003 RV-01): values in a target that cannot be converted to text are written as the empty
+      // string, so they change neither the verdict, nor the rows, nor the other target's view.
+      const X={name:'extra.contract.json',contract:{contractId:'nsc:example:extra',entities:[{id:{toString:0}},{id:'ent:x',name:{toString:0}}]}};
+      const XV={name:'extra.contract.json',contractId:'nsc:example:extra',entities:[' (), no key','ent:x (ent:x), no key'],pinnedBy:[]};
+      const ok=run(orders,{sampled:false,targets:[C,X]});
+      assert(ok.verdict==='READY' && canon(ok.rows?.[1])===canon(['order','Customer ID','reference to customer (key Customer ID) in nsc:example:customers','1','Customer ID','3 of 3','']),'FR-114 T-26: a target holding values that cannot be converted to text leaves a ready verdict and the Customer ID row unchanged');
+      assert(canon(ok.targets?.map(t=>[t.name,t.pinnedBy]))===canon([['customers.contract.json',['Customer ID']],['extra.contract.json',[]]]),'FR-113 FR-114 T-26: both targets are listed in order, customers pinned by Customer ID and the extra target by nothing');
+      const x=ok.targets?.[1]||{};
+      assert(canon({name:x.name,contractId:x.contractId,entities:x.entities,pinnedBy:x.pinnedBy})===canon(XV) && typeof x.sha256==='string','FR-114 T-26: an entity id that is not a string is written as the empty string, and a name that is not a string falls back to the id');
+      const no=run({ok:false,contract:null,report:null,notices:[],error:{code:'NSC-GEN-E02',message:'Bad target.'}},{sampled:false,targets:[C,X]});
+      assert(no.verdict==='REFUSED: NSC-GEN-E02 — Bad target.' && canon(no.targets?.map(t=>[t.name,t.pinnedBy]))===canon([['customers.contract.json',[]],['extra.contract.json',[]]]),'FR-113 FR-114 T-26: for a refused result the verdict stays the result\'s, and both targets are listed, pinned by nothing');
+      const named=tv([{name:{toString:0},contract:customers}],null);
+      assert(named.length===1 && named[0]?.name==='' && canon(named[0]?.entities)===canon(['customer (ent:#), key Customer ID']),'FR-114 T-26: a target whose name is not a string is named with the empty string');
+    }
+    {
+      const refused=run({ok:false,contract:null,report:null,notices:[],error:{code:'NSC-GEN-E15',message:'No target.'}},{sampled:false,targets:[C]});
+      assert(refused.targets?.length===1 && refused.targets[0].contractId==='nsc:example:customers' && canon(refused.targets[0].pinnedBy)===canon([]),'FR-113 FR-114 T-26: for a refused result the held targets are listed, pinned by nothing');
+      assert(canon(tv([],orders.contract))===canon([]),'FR-114 T-26: toTargetsView with no targets is empty');
+      const before=canon([C,orders.contract]),views=tv([C],orders.contract);
+      assert(canon([C,orders.contract])===before,'FR-114: toTargetsView leaves its arguments unchanged');
+      assert(canon(views)===canon(run(orders,{sampled:false,targets:[C]}).targets),'FR-114: the view model\'s targets are toTargetsView of the held targets and the result contract');
+    }
+  }
   const duplicate=result('jira-search');duplicate.contract.entities[0].attributes[1].name='key';
   duplicate.contract.provenance.contractSha256=V.hash(duplicate.contract);duplicate.report=V.validate(duplicate.contract);
   assert(!run(duplicate).keyOptions?.includes('key'),'FR-78: a name held by two attributes is excluded from key options');
@@ -160,6 +237,8 @@ if(existsSync(fileURLToPath(SRC))) {
     ['key-select',null,'The field that uniquely identifies each record. none keeps the identity provisional. A field missing or empty in any record is refused (E07).'],
     ['record-set-select',null,'For JSON holding several lists: which list holds the records.'],
     ['entities-input','e.g. [{"id": "user", "key": "accountId", "paths": ["#/issues/[]/fields/assignee"]}]','Optional, JSON. Nested objects to make entities of their own: an id, the key member, and the paths, written as node ids like those in the notices. Several paths may share one entity. Empty means none.'],
+    ['references-input','e.g. [{"attribute": "att:#/Customer%20ID", "target": {"contractId": "nsc:example:customers", "sha256": "...", "entity": "ent:#"}}]',"Optional, JSON. Fields that refer to a record in another contract: the field's attribute id, and the target's contract id, sha256 and entity id, as Target contracts lists them. Add match to refer by several fields. Empty means none."],
+    ['target-files',null,'The contracts your references point to, as JSON files. Choosing files replaces those chosen before.'],
   ];
   const squash=t=>decode(t.replace(/<[^>]*>/g,'')).replace(/\s+/g,' ').trim();
   const textOf=id=>{for(const m of clean.matchAll(/<([a-z][\w:-]*)\b([^>]*)>/gi)) if(attrsOf(m[2]).id===id){const rest=clean.slice(m.index+m[0].length),close=rest.search(new RegExp('<\\/'+m[1]+'\\s*>','i'));return close<0?null:squash(rest.slice(0,close));}return null;};
@@ -175,11 +254,21 @@ if(existsSync(fileURLToPath(SRC))) {
   assert(inField.some(t=>t.name==='select'&&t.attrs.id==='record-set-select') && inField.some(t=>t.attrs.id==='record-set-select-hint') && inField.some(t=>t.name==='label'&&t.attrs.for==='record-set-select'),'Helper text: record-set-field holds the record-set select, its label and its hint');
   assert(mainSource.includes('record-set-field'),'Helper text: main.mjs shows and hides record-set-field');
   assert(mainSource.includes('(auto)'),'FR-78: main.mjs offers the (auto) record-set option');
-  assert(['teams.csv','jira-search.json','jira-users.json'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72: three fixture buttons identify the supplied files');
+  assert(['teams.csv','jira-search.json','jira-users.json','orders.csv','lines.csv'].every(f=>tags.some(t=>t.name==='button'&&t.attrs['data-fixture']===f)),'FR-72 T-26: five fixture buttons identify the supplied files');
   assert(has('entities-input','textarea') && textOf('entities-input')==='','FR-71: the page has an entities text area, empty by default');
   assert([...clean.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label\s*>/gi)].some(([,raw,inner])=>attrsOf(raw).for==='entities-input'||/\bid\s*=\s*["']?entities-input["'\s>]/i.test(inner)),'FR-71: the entities text area has a visible label');
   assert(mainSource.includes('entities-input'),'FR-73: main.mjs reads the entities input');
   assert(mainSource.includes('jira-users.entities.json'),'FR-72: main.mjs loads jira-users.entities.json with the jira-users.json fixture');
+  // T-26 (v0.5.1): the references controls, the targets list, and what main.mjs names for them.
+  const labelled=id=>[...clean.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label\s*>/gi)].some(([,raw,inner])=>attrsOf(raw).for===id||new RegExp('\\bid\\s*=\\s*["\']?'+id+'["\'\\s>]','i').test(inner));
+  assert(has('references-input','textarea') && textOf('references-input')==='' && labelled('references-input'),'FR-71 T-26: the page has a references text area, empty by default, with a visible label');
+  assert(tags.some(t=>t.name==='input'&&t.attrs.id==='target-files'&&(t.attrs.type||'').toLowerCase()==='file'&&Object.hasOwn(t.attrs,'multiple')),'FR-71 T-26: target-files is a file input that accepts several files');
+  // FR-71, FR-113 (REV-2026-12-28-001 RV-01): the heading is the label of target-files itself, read apart from every hint.
+  const labelText=id=>{for(const [,raw,inner] of clean.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label\s*>/gi)) if(attrsOf(raw).for===id) return squash(inner);return null;};
+  assert(labelText('target-files')==='Target contracts','FR-71 FR-113 T-26: the label of target-files reads exactly Target contracts');
+  assert(has('clear-targets','button') && has('targets'),'FR-71 FR-113 T-26: the page has the clear-targets button and the targets list');
+  // These find strings only: a comment holding them passes. main.mjs's behaviour is checked on the built page (section 12, T-26).
+  for(const s of ['references-input','target-files','clear-targets','targets','toTargetsView','orders.references.json','customers.contract.json','lines.references.json','accounts.contract.json','No target contracts','not pinned','(no contractId)','sha256 unavailable','Could not read']) assert(mainSource.includes(s),`FR-72 FR-110 FR-113 T-26: main.mjs names ${s}`);
   assert(has('result'),'FR-73: page contains the result destination');
   assert(has('verdict'),'FR-74: page contains the verdict element');
   assert(has('summary'),'FR-75: page contains the summary element');

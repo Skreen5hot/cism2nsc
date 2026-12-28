@@ -12,16 +12,18 @@ input, textarea, select, button { font: inherit; box-sizing: border-box; }
 input[type=text], select, textarea { width: 100%; padding: 0.25rem; }
 input[type=file] { max-width: 100%; }
 textarea { height: 10rem; font-family: ui-monospace, monospace; }
-#entities-input { height: 4rem; }
+#entities-input, #references-input { height: 4rem; }
 .hint { color: #555; font-size: 0.85rem; margin: 0.15rem 0 0.25rem; }
 button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
 #verdict[data-verdict=ready] { color: #0a6; font-weight: 700; }
 #verdict[data-verdict=refused] { color: #a30; font-weight: 700; }
-#verdict, #summary, #notices li { overflow-wrap: anywhere; }
+#verdict, #summary, #notices li, #targets, .hint { overflow-wrap: anywhere; }
 #attributes { overflow-x: auto; margin-top: 0.5rem; }
 #attributes table { border-collapse: collapse; width: 100%; }
 #attributes th, #attributes td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
-#notices ul { list-style: disc; padding-left: 1.25rem; }
+#notices ul, #targets ul { list-style: disc; padding-left: 1.25rem; }
+#targets li { margin-bottom: 0.5rem; }
+#targets .file { font-weight: 600; }
 #notices .code { font-family: ui-monospace, monospace; }
 #raw-output { background: #f7f7f7; padding: 0.5rem; max-height: 24rem; overflow: auto; font-family: ui-monospace, monospace; font-size: 0.85rem; white-space: pre; }
 .hidden { display: none; }
@@ -43,6 +45,8 @@ button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
 <button type="button" data-fixture="teams.csv">Load teams.csv</button>
 <button type="button" data-fixture="jira-search.json">Load jira-search.json</button>
 <button type="button" data-fixture="jira-users.json">Load jira-users.json</button>
+<button type="button" data-fixture="orders.csv">Load orders.csv</button>
+<button type="button" data-fixture="lines.csv">Load lines.csv</button>
 </div>
 
 <div class="row">
@@ -85,6 +89,20 @@ button { padding: 0.35rem 0.75rem; cursor: pointer; margin: 0.4rem 0.3rem 0 0; }
 <label for="entities-input">Entities</label>
 <textarea id="entities-input" placeholder='e.g. [{"id": "user", "key": "accountId", "paths": ["#/issues/[]/fields/assignee"]}]' aria-describedby="entities-input-hint"></textarea>
 <p class="hint" id="entities-input-hint">Optional, JSON. Nested objects to make entities of their own: an id, the key member, and the paths, written as node ids like those in the notices. Several paths may share one entity. Empty means none.</p>
+</div>
+
+<div class="row">
+<label for="references-input">References</label>
+<textarea id="references-input" placeholder='e.g. [{"attribute": "att:#/Customer%20ID", "target": {"contractId": "nsc:example:customers", "sha256": "...", "entity": "ent:#"}}]' aria-describedby="references-input-hint"></textarea>
+<p class="hint" id="references-input-hint">Optional, JSON. Fields that refer to a record in another contract: the field's attribute id, and the target's contract id, sha256 and entity id, as Target contracts lists them. Add match to refer by several fields. Empty means none.</p>
+</div>
+
+<div class="row">
+<label for="target-files">Target contracts</label>
+<input id="target-files" type="file" multiple aria-describedby="target-files-hint">
+<p class="hint" id="target-files-hint">The contracts your references point to, as JSON files. Choosing files replaces those chosen before.</p>
+<button id="clear-targets" type="button">Clear targets</button>
+<div id="targets"></div>
 </div>
 
 <div class="row hidden" id="record-set-field">

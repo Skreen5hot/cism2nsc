@@ -7,7 +7,7 @@ NSC-GEN is a deterministic generator. It turns a BIBSS structural model (a CISM)
 
 | Edition | Build | State |
 | --- | --- | --- |
-| v0.5.1 | `nsc-gen/1.3.0` | In preparation. The working app declares references to other contracts, and shows the contracts they refer to. The library and its contracts are v0.5's |
+| v0.5.1 | `nsc-gen/1.3.0` | Built and reviewed, awaiting the architect's test. The working app declares references to other contracts, and shows the contracts they refer to. The library and its contracts are v0.5's |
 | v0.5 ([`docs/NSC-GEN-V0.5-SPEC.md`](docs/NSC-GEN-V0.5-SPEC.md)) | `nsc-gen/1.3.0` | Final, at commit `d0a701c`. Accepted by the architect on 2026-12-28, after testing ([`docs/NSC-GEN-V0.5-UAT.md`](docs/NSC-GEN-V0.5-UAT.md)) |
 | v0.4.1 ([`docs/NSC-GEN-V0.4.1-SPEC.md`](docs/NSC-GEN-V0.4.1-SPEC.md)) | `nsc-gen/1.2.0` | Final, at commit `effddf0`. The producer SDD v2.0.0-rc.2 pairs with for its pilot |
 

@@ -1,8 +1,8 @@
 # NSC-GEN: implementation plan
 
-Plan for building NSC-GEN from `NSC-GEN-V0.5-SPEC.md`. One module per unit, leaf modules first. Each module imports its dependencies by name and does not re-implement them. The vendored BIBSS and NSC validator are used, never copied or rewritten.
+Plan for building NSC-GEN from `NSC-GEN-V0.5.1-SPEC.md`. One module per unit, leaf modules first. Each module imports its dependencies by name and does not re-implement them. The vendored BIBSS and NSC validator are used, never copied or rewritten.
 
-Already in the workspace and not to be rebuilt: `vendor/bibss/`, `vendor/nsc-validator/` (`nsc-validator/1.2.0`), `vendor/PROVENANCE.md`, `test/run.mjs`, `test/_assert.mjs`, `test/jsonpath-eval.mjs`, `test/fixtures/`, every `test/<module>.test.mjs`, `test/entities-keys.test.mjs` and `test/acceptance.test.mjs`. The modules of v0.4.1 are in place. v0.5 changes `context`, `nsc-gen`, `cli` and `playground`, and adds `references`. The other modules pass their pinned tests unchanged.
+Already in the workspace and not to be rebuilt: `vendor/bibss/`, `vendor/nsc-validator/` (`nsc-validator/1.2.0`), `vendor/PROVENANCE.md`, `test/run.mjs`, `test/_assert.mjs`, `test/jsonpath-eval.mjs`, `test/fixtures/`, every `test/<module>.test.mjs`, `test/entities-keys.test.mjs` and `test/acceptance.test.mjs`. The modules of v0.5 are in place, built at `d0a701c`. v0.5.1 changes only `playground`. The other modules pass their pinned tests unchanged and are not rebuilt.
 
 Test command: `node test/run.mjs`. Test directory: `test`.
 
@@ -41,11 +41,11 @@ Every module covers section 11, where the shapes passed between modules are defi
     "covers": ["FR-80", "FR-81", "FR-82", "FR-83", "T-13", "T-25"],
     "scope": "A thin Node.js command-line wrapper: read a file as bytes, call fromSource with the options of FR-81, including --entities, --references and a repeatable --target (FR-83), print the canonical or pretty contract, write notices and errors to standard error, set the exit code of FR-82 (1 for E01 to E16; 64 for a usage error or an unreadable or non-JSON --entities, --references or --target file)." },
   { "id": "playground", "files": ["index.html", "playground/view-model.mjs", "playground/main.mjs"], "depends_on": ["nsc-gen"],
-    "covers": ["FR-70", "FR-71", "FR-72", "FR-73", "FR-74", "FR-75", "FR-76", "FR-77", "FR-78", "FR-79", "T-14"],
-    "scope": "The static page and the pure toViewModel, as v0.4.1, with FR-76 as v0.5 states it: the multi-line cell is the sum of the counts of the multiline entries that name the row's attribute (G26); a reference to another contract reads 'reference to <entity> in <contractId>'; an attribute with no source and no evidence has empty locator and present cells. main.mjs is the only file that touches the DOM." }
+    "covers": ["FR-70", "FR-71", "FR-72", "FR-73", "FR-74", "FR-75", "FR-76", "FR-77", "FR-78", "FR-79", "FR-110", "FR-111", "FR-112", "FR-113", "FR-114", "T-14", "T-26"],
+    "scope": "The static page and the pure toViewModel and toTargetsView, as v0.5, with v0.5.1's references (G27 to G29). index.html gains references-input, target-files (multiple), clear-targets, the targets list and the orders.csv and lines.csv fixture buttons, with the exact hints and placeholder of the helper-text table (FR-71, FR-72). main.mjs passes references and the held targets (FR-73, FR-110), loads Annex D's declaration and target with those two buttons (FR-72), and renders the targets list (FR-113). view-model.mjs matches a held target to a pin by FR-101's rule with the vendored NSCValidator.hash (FR-111), writes an entity's key (FR-112), names the target's entity and key in the kind column (FR-76), and exports toTargetsView (FR-114). The multi-line cell stays the sum of the entries naming the attribute (G26). main.mjs is the only file that touches the DOM. No library file changes, and the build string stays nsc-gen/1.3.0 (G30)." }
 ]
 ```
 
 **Build order.** `ids`, `identity`; then `context`, `record-set`, `mapping`, `assemble`, `references`; then `entities`; then `nsc-gen`; then `cli` and `playground`.
 
-**Before the build.** The workspace is seeded first: the vendored files at the commits in the specification, with their digests in `vendor/PROVENANCE.md`; the test runner; the fixtures; one pinned test per module; and the acceptance test, as the specification's conformance tests describe. With a pinned test for every module, each module is built source-only and graded VERIFIED. A v0.5 build runs with `--resume`, so a module whose files exist and whose pinned test passes is not rebuilt.
+**Before the build.** The workspace is seeded first: the vendored files at the commits in the specification, with their digests in `vendor/PROVENANCE.md`; the test runner; the fixtures; one pinned test per module; and the acceptance test, as the specification's conformance tests describe. With a pinned test for every module, each module is built source-only and graded VERIFIED. A v0.5.1 build runs with `--resume`, so a module whose files exist and whose pinned test passes is not rebuilt: only `playground` is built.
