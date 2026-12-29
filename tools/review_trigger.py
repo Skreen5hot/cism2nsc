@@ -280,8 +280,14 @@ def git_snapshot(repo: Path):
             i += 1
             if len(entry) < 4:
                 continue
-            if entry[0] in "RC":
-                i += 1                      # with -z the original path follows a rename or copy
+            if entry[0] in "RC" or entry[1] in "RC":
+                # With -z the original path follows a rename or copy, in the index (X) or the work tree (Y,
+                # after git add -N). A rename's source is gone, so it counts as a change outside review/
+                # when it lies there; a copy leaves its source as it was. (NSC-NSCGEN-2026-12-29-codex-review-adopted)
+                source = tokens[i] if i < len(tokens) else ""
+                i += 1
+                if "R" in entry[:2] and source and not source.startswith("review/"):
+                    outside[source] = file_digest(repo / source)
             path = entry[3:]
             if not path.startswith("review/"):
                 outside[path] = file_digest(repo / path)
