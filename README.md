@@ -67,7 +67,7 @@ absent.
 | `test/` | The pinned module tests, the acceptance test and the fixtures |
 | `docs/` | One specification per edition, the module plan (`IMPLEMENTATION-PLAN.md`), the acceptance test scripts (`*-UAT*.md`), proposals and published examples |
 | `communications/` | The record of messages with other teams, under the communications protocol v1.3 |
-| `review/` | Internal review between the builder (Claude Code) and the reviewer (Codex), under `review/PROTOCOL.md` v0.3.1. [`docs/CODEX-REVIEW-GUIDE.md`](docs/CODEX-REVIEW-GUIDE.md) says how it works and how to set it up in another repository |
+| `review/` | Internal review between the builder (Claude Code) and the reviewer (Codex), under `review/PROTOCOL.md` v0.4. [`docs/CODEX-REVIEW-GUIDE.md`](docs/CODEX-REVIEW-GUIDE.md) says how it works and how to set it up in another repository |
 | `tools/` | The review mailbox (`review_mailbox.py`) and the review trigger (`review_trigger.py`), with their tests |
 
 ## License

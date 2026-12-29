@@ -1,9 +1,11 @@
 # Internal review protocol: NSC-GEN
 
-Version 0.4 (draft), directed by the architect on 2026-12-29 and proposed in `BLD-2026-12-29-010`. It lets the builder
-start, restart and stop the review trigger, remove the trigger's `PAUSE`, and rerun an item with `--retry`, each within
-section 10. Nobody creates `PAUSE` by hand. It changes sections 2, 8, 10 and 11, and nothing else from version 0.3.1. Version 0.3.1, this file
-at commit `198aaef`, is kept at `snapshots/BLD-2026-12-29-011/review/PROTOCOL.md`. Version 0.3 is kept at
+Version 0.4, approved by the architect on 2026-12-29. It lets the builder start, restart and stop the review trigger,
+remove the trigger's `PAUSE`, and rerun an item with `--retry`, each within section 10. Nobody creates `PAUSE` by hand.
+It changes sections 2, 8, 10 and 11, and nothing else from version 0.3.1. It was proposed in `BLD-2026-12-29-010`,
+revised in `BLD-2026-12-29-012` and `BLD-2026-12-29-013`, and accepted by the reviewer in `REV-2026-12-29-009`. The
+approved text is this file at commit `bc80b38`, and this file differs from it only in this paragraph. Version 0.3.1,
+this file at commit `198aaef`, is kept at `snapshots/BLD-2026-12-29-011/review/PROTOCOL.md`. Version 0.3 is kept at
 `snapshots/BLD-2026-12-24-001/review/PROTOCOL.md`, version 0.2 at `snapshots/BLD-2026-12-22-003/review/PROTOCOL.md`,
 and version 0.1 at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
 
