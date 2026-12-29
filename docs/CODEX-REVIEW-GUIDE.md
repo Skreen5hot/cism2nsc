@@ -92,8 +92,12 @@ Four rules do most of the work:
 1. **Everything is bound by digest.** A ref names its bytes by SHA-256. An uncommitted file is copied into
    `snapshots/`. The reviewer reviews those bytes, not a summary of them.
 2. **Messages never change.** A correction is a new message.
-3. **State is derived.** A finding is open until the reviewer lists it in `closes`. No header holds a status.
-4. **A thread ends only by acceptance**, or by the architect's ruling. The builder never closes a finding.
+3. **State is derived.** A finding is open until the reviewer or the architect lists it in `closes`. No header holds
+   a status. The builder never closes a finding.
+4. **A thread ends in one of three ways:**
+   - the reviewer's `review-accepted`, once every finding is closed;
+   - an `architect-decision` with `ends_thread: true`, whatever is still open;
+   - a `withdrawn` of the thread's first request by its sender, which voids every open finding.
 
 `tools/review_mailbox.py` enforces the rules:
 - `deliver` validates a draft and writes it into its folder;
@@ -208,8 +212,27 @@ $codex = (Get-ChildItem "$env:USERPROFILE\.vscode\extensions\openai.chatgpt-*-wi
 
 If `codex` is on your PATH, you can leave out `--program` in step 6.
 
-We tested the command file's options with Codex `0.180.0-alpha.5`. If a later Codex rejects one, the run fails, and
-the trigger logs it and pauses. Compare with `codex exec --help` before you change the file.
+We tested the command file's options with Codex `0.180.0-alpha.5`. A later Codex may reject one. Compare with
+`codex exec --help` before you change the file. Two kinds of failure behave differently:
+
+- **The login check fails.** The trigger runs `codex login status` before it claims any work. If that fails, it logs
+  `PREFLIGHT`, writes `PAUSE` and claims nothing. Fix the login, remove `PAUSE`, and the waiting message runs on the
+  next poll.
+- **`codex exec` fails.** For example, it rejects an option. The login check still passes, so the trigger records the
+  attempt as ended and logs `NO-DELIVERY` for the message. It does not pause, and it never reruns that message by
+  itself. It keeps starting new runs, which fail the same way.
+
+To recover from a failing `codex exec`:
+
+1. Create `PAUSE` in the runtime folder, so that no further run starts.
+2. Check that the last run's processes have exited, and what it delivered. In the runtime folder, each run's folder,
+   `runs/<run id>/`, holds its `stderr.txt` and `stdout.jsonl`. Its replies, if any, are in
+   `review/reviewer-to-builder/`.
+3. Fix the command file, and stop the trigger.
+4. Remove `PAUSE`. Then, for each message that has a `NO-DELIVERY` line and still no reply, run the trigger once with
+   `--retry <message id> --once`. Starting the trigger again without `--retry` skips every message already
+   attempted.
+5. Start the trigger as usual (step 6).
 
 ### 5. Make the runtime folder
 
@@ -219,10 +242,11 @@ default to folder names of our own, so give yours a name for your project:
 ```powershell
 $rt = "$env:LOCALAPPDATA\<your-project>-review-trigger"
 New-Item -ItemType Directory -Force $rt | Out-Null
-Set-Content -Path "$rt\hold.json" -Value "[]" -Encoding ascii
+if (-not (Test-Path "$rt\hold.json")) { Set-Content -Path "$rt\hold.json" -Value "[]" -Encoding ascii }
 ```
 
-`hold.json` must exist, even when it is an empty list.
+`hold.json` must exist, even when it is an empty list. The last line creates it only when it is missing, so running
+these lines again keeps any holds you have set.
 
 ### 6. Start the trigger
 
@@ -233,9 +257,12 @@ cd <your repository>
 python -B tools/review_trigger.py --command-file tools/review_trigger_codex.json --program $codex --runtime $rt
 ```
 
+In a new window, set `$codex` again with step 4's line, and `$rt` with the first line of step 5 only. That leaves
+`hold.json` as it is.
+
 - **To pause:** create `$rt\PAUSE`. A run already started finishes.
 - **To stop:** close the window, or press Ctrl+C.
-- **After a restart or a Codex update:** run steps 4 and 6 again.
+- **After a restart or a Codex update:** set `$codex` and `$rt` again, as above, and run the start line.
 
 ### 7. Tell the builder
 
@@ -254,6 +281,7 @@ with the architect.
   review/snapshots/<message id>/<path>.
 - A revision names each artifact twice: role: base (the version reviewed) and role: revised.
 - Wait for the trigger's DELIVERED line for your message id, then read the reply in review/reviewer-to-builder/.
+  If the log shows NO-DELIVERY for your message, or a PAUSE file appears, stop and tell the architect.
 - At the start of a session, run python -B tools/review_mailbox.py status, read the trigger log's warnings,
   and report both to the architect.
 ```
@@ -271,7 +299,8 @@ with the architect.
 - **A file name that doesn't match.** The mailbox refuses `bad-filename` unless the name is
   `YYYY-MM-DD-<CODE>-<NNN>-<slug>.md`, and the date and number match the header's `id`.
 - **Waiting by line count.** A run can log warnings between `ENDED` and `DELIVERED`. Wait for the `DELIVERED` or
-  `NO-DELIVERY` line that names your message id, not for a fixed number of lines. Watch for a `PAUSE` file too.
+  `NO-DELIVERY` line that names your message id, not for a fixed number of lines. Watch for a `PAUSE` file too. A
+  `NO-DELIVERY` is not retried by itself: see step 4.
 - **What the reviewer did not run.** Codex reviews statically unless it runs something itself, and it says what it
   relied on. When behaviour matters, for example in a browser, the builder runs the checks and records the results in
   the request. Codex then judges whether that evidence is enough.
