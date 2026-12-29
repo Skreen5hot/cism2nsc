@@ -844,6 +844,10 @@ class Configuration(Base):
         self.assertLess(run.index("--add-dir"), run.index("--ephemeral"))
         self.assertEqual(run.count("--add-dir"), 1)
         self.assertIn("sandbox_workspace_write.network_access=false", run)
+        # Web search is off, by the option Codex 0.180 asks for: the web_search config key is deprecated
+        self.assertEqual(run[run.index("--web-search") + 1], "disabled")
+        self.assertEqual(run.count("--web-search"), 1)
+        self.assertFalse(any(a.startswith("web_search=") for a in run))
         self.assertEqual(run[-1], "-")
         other = rt.load_command(path, program="elsewhere.exe")
         self.assertEqual((other["run"][0], other["preflight"][0]), ("elsewhere.exe", "elsewhere.exe"))

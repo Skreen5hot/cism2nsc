@@ -1,6 +1,7 @@
 # Working with an independent reviewer: Claude Code builds, Codex reviews
 
-Dec 29, 2026 · written for the teams that correspond with NSC-GEN, at the direction of Aaron Damiano (architect)
+Dec 29, 2026 · written for the teams that correspond with NSC-GEN, at the direction of Aaron Damiano (architect).
+Updated the same day with the lessons SDD reported after adopting it.
 
 Since 2026-12-22, NSC-GEN has worked this way:
 
@@ -146,7 +147,15 @@ The guard is a check, not a proof. `review/PROTOCOL.md` section 10 says exactly 
 ### What you need
 
 - A git repository.
-- Python 3.11 or later, with PyYAML (`python -m pip install pyyaml`). We use 3.13.
+- Python 3.11 or later, with PyYAML (`python -m pip install pyyaml`). We use 3.13. **Codex must be able to run
+  it from inside its sandbox, not only you from your shell**, because Codex delivers its reply by running
+  `python -B tools/review_mailbox.py deliver`. SDD found that inside Codex's Windows sandbox:
+  - `python` was not on the PATH;
+  - per-user installs under `%LOCALAPPDATA%\Programs\Python` returned "Access is denied";
+  - the one interpreter the sandbox could reach was an older Python without PyYAML.
+
+  Their first run reviewed the request, but logged `NO-DELIVERY`. They installed a separate Python with PyYAML in a
+  folder the sandbox can read, and put it first on the PATH in the trigger's window. The retry delivered.
 - Codex, logged in. We use the copy bundled with OpenAI's Codex extension for VS Code. The extension's folder is
   `openai.chatgpt-<version>-win32-x64`.
 - A builder agent. We use Claude Code. Any agent that can follow written instructions and run a command should do.
@@ -212,8 +221,13 @@ $codex = (Get-ChildItem "$env:USERPROFILE\.vscode\extensions\openai.chatgpt-*-wi
 
 If `codex` is on your PATH, you can leave out `--program` in step 6.
 
-We tested the command file's options with Codex `0.180.0-alpha.5`. A later Codex may reject one. Compare with
-`codex exec --help` before you change the file. Two kinds of failure behave differently:
+The command file turns web search off with `--web-search disabled`. That option needs Codex 0.180 or later, and
+0.179 does not have it. We tested the file with Codex `0.180.0-alpha.5.1`. The guide's first version pinned a file
+that used `-c web_search="disabled"` instead. Codex 0.180 still accepts that, but writes a deprecation warning to each
+run's `stderr.txt`.
+
+A later Codex may reject an option. Compare with `codex exec --help` before you change the file. Two kinds of failure
+behave differently:
 
 - **The login check fails.** The trigger runs `codex login status` before it claims any work. If that fails, it logs
   `PREFLIGHT`, writes `PAUSE` and claims nothing. Fix the login, remove `PAUSE`, and the waiting message runs on the
@@ -247,6 +261,11 @@ if (-not (Test-Path "$rt\hold.json")) { Set-Content -Path "$rt\hold.json" -Value
 
 `hold.json` must exist, even when it is an empty list. The last line creates it only when it is missing, so running
 these lines again keeps any holds you have set.
+
+**Change the two defaults as well.** In your copies, `default_runtime()` in `tools/review_mailbox.py` returns a folder
+named `nscgen-review`, and the one in `tools/review_trigger.py` returns `nscgen-review-trigger`. Rename both for your
+project, as SDD did with `sdd-review` and `sdd-review-trigger`. Then a command run without `--runtime` cannot reach
+another project's ledger, hold list or history on the same machine.
 
 ### 6. Start the trigger
 
@@ -289,6 +308,16 @@ with the architect.
 ## Traps we hit
 
 - **The trigger stops when the computer restarts.** Start it again (step 6).
+- **The window is closed during a run.** The run may still deliver, but the trigger records no end. On its next start
+  it logs `INTERRUPTED`, writes `PAUSE`, and names the process id to check.
+  - Before you remove `PAUSE`, check that the process **and all its children** have exited, and what the run
+    delivered. A parent can exit while a child is still working, and that child can still deliver.
+  - If the process id is unknown, or you cannot confirm that every process has ended, leave `PAUSE` in place until
+    you can.
+
+  SDD hit this, and it worked as `review/PROTOCOL.md` section 10 describes.
+- **A reply drafted but not delivered.** If the first run logs `NO-DELIVERY` and the run's `drafts/` folder holds a
+  reply, Codex probably could not run Python from its sandbox. See "What you need", then step 4's recovery.
 - **A Codex update moves the executable.** Use the newest-folder line in step 4, not a fixed path.
 - **Cloud-synced folders.** Our repository is in OneDrive. After an update, OneDrive restored some old, deleted
   untracked files as cloud-only placeholders. The trigger could not read them, and logged a warning on every run.
