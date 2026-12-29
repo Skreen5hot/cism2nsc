@@ -238,14 +238,17 @@ behave differently:
 
 To recover from a failing `codex exec`:
 
-1. Create `PAUSE` in the runtime folder, so that no further run starts.
-2. Check that the last run's processes have exited, and what it delivered. In the runtime folder, each run's folder,
-   `runs/<run id>/`, holds its `stderr.txt` and `stdout.jsonl`. Its replies, if any, are in
+1. Stop further runs.
+   - If your protocol lets someone pause by hand, create `PAUSE` in the runtime folder.
+   - If it does not, as at NSC-GEN, stop the trigger while no run is in progress: no started attempt in the ledger,
+     and no reviewer process running.
+2. Check that the last run's process and all its children have exited, and what it delivered. In the runtime folder,
+   each run's folder, `runs/<run id>/`, holds its `stderr.txt` and `stdout.jsonl`. Its replies, if any, are in
    `review/reviewer-to-builder/`.
-3. Fix the command file, and stop the trigger.
-4. Remove `PAUSE`. Then, for each message that has a `NO-DELIVERY` line and still no reply, run the trigger once with
-   `--retry <message id> --once`. Starting the trigger again without `--retry` skips every message already
-   attempted.
+3. Fix the command file, and stop the trigger if it is still running.
+4. If you created `PAUSE` in step 1, remove it. Then, for each message that has a `NO-DELIVERY` line and still no
+   reply, run the trigger once with `--retry <message id> --once`. Starting the trigger again without `--retry` skips
+   every message already attempted.
 5. Start the trigger as usual (step 6).
 
 ### 5. Make the runtime folder
@@ -269,7 +272,25 @@ another project's ledger, hold list or history on the same machine.
 
 ### 6. Start the trigger
 
-The architect starts the trigger and leaves the window open. No agent starts it.
+The architect starts the trigger and leaves the window open. Decide whether your builder may also run it, and write
+that into your protocol's sections 2 and 10. NSC-GEN's protocol, from version 0.4, lets the builder run it under its
+section 10, whose conditions bind:
+
+- **Start** it in a window of its own, which outlives the builder's session.
+- **Stop** it only while no run is in progress: no started attempt in the ledger, and no reviewer process running.
+  Ending the trigger from outside does not end a run's processes, as closing its window does.
+- **Restart** it, which is such a stop followed by a start.
+- **Remove the trigger's `PAUSE`** only after checking that the run's process and all its children have exited, and
+  what it delivered. After `PREFLIGHT`, the builder first confirms that the cause is fixed.
+- **Rerun one item** with `--retry` only after the same check, when the item has no valid reply, and while no `PAUSE`
+  exists.
+
+If a check cannot be completed, `PAUSE` stays and the builder tells the architect. The builder reports each action,
+and what it checked, at once and again at its next session.
+
+Nobody at NSC-GEN creates `PAUSE` by hand. Our architect stops runs by closing the trigger's window, or by telling the
+builder. The trigger writes `PAUSE` over any file already there, so if people and the trigger both write it, its text
+cannot show who paused.
 
 ```powershell
 cd <your repository>
@@ -279,14 +300,15 @@ python -B tools/review_trigger.py --command-file tools/review_trigger_codex.json
 In a new window, set `$codex` again with step 4's line, and `$rt` with the first line of step 5 only. That leaves
 `hold.json` as it is.
 
-- **To pause:** create `$rt\PAUSE`. A run already started finishes.
+- **To pause,** if your protocol lets someone pause by hand: create `$rt\PAUSE`. A run already started finishes. At
+  NSC-GEN nobody does: we stop the trigger instead.
 - **To stop:** close the window, or press Ctrl+C.
 - **After a restart or a Codex update:** set `$codex` and `$rt` again, as above, and run the start line.
 
 ### 7. Tell the builder
 
 Put the working rules where your builder reads them at the start of every session: for Claude Code, `CLAUDE.md` or its
-memory. Ours amount to this:
+memory. If the architect keeps the trigger, they amount to this:
 
 ```text
 Review: this repository uses review/PROTOCOL.md. The architect authorizes you and the reviewer to work
@@ -304,6 +326,23 @@ with the architect.
 - At the start of a session, run python -B tools/review_mailbox.py status, read the trigger log's warnings,
   and report both to the architect.
 ```
+
+If your protocol lets the builder run the trigger, as NSC-GEN's version 0.4 does, change two parts of these rules:
+
+- **The last sentence of the first paragraph** becomes:
+
+  ```text
+  Committing, pushing, sending to other teams, the hold list, the command file and the prompt stay with the
+  architect. You may start, restart and stop the trigger, remove its PAUSE and retry an item only as
+  review/PROTOCOL.md section 10 allows, and you report each action, and what you checked, at once and at the
+  start of your next session.
+  ```
+
+- **The line about `NO-DELIVERY` and `PAUSE`** becomes: "If the log shows NO-DELIVERY for your message, or a PAUSE
+  file appears, follow review/PROTOCOL.md section 10. If its checks cannot be completed, leave PAUSE and tell the
+  architect."
+
+Add to the session-start line: "and check that the trigger is running".
 
 ## Traps we hit
 
