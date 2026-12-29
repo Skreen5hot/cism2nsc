@@ -1,10 +1,11 @@
 # Internal review protocol: NSC-GEN
 
-Version 0.3.1, approved by the architect on 2026-12-24. It states the form of a finding id in section 7, and changes
-nothing else from version 0.3. It was proposed in `BLD-2026-12-24-023`, revised in `BLD-2026-12-24-024` and accepted by
-the reviewer in `REV-2026-12-24-021`. The approved text is this file at commit `f20281a`, and this file differs from it
-only in this paragraph. Version 0.3 is kept at `snapshots/BLD-2026-12-24-001/review/PROTOCOL.md`, version 0.2 at
-`snapshots/BLD-2026-12-22-003/review/PROTOCOL.md`, and version 0.1 at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
+Version 0.4 (draft), directed by the architect on 2026-12-29 and proposed in `BLD-2026-12-29-010`. It lets the builder
+start, restart and stop the review trigger, remove the trigger's `PAUSE`, and rerun an item with `--retry`, each within
+section 10. Nobody creates `PAUSE` by hand. It changes sections 2, 8, 10 and 11, and nothing else from version 0.3.1. Version 0.3.1, this file
+at commit `198aaef`, is kept at `snapshots/BLD-2026-12-29-011/review/PROTOCOL.md`. Version 0.3 is kept at
+`snapshots/BLD-2026-12-24-001/review/PROTOCOL.md`, version 0.2 at `snapshots/BLD-2026-12-22-003/review/PROTOCOL.md`,
+and version 0.1 at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
 
 This protocol governs review between NSC-GEN's builder and its reviewer. It is internal to this project. It does not
 replace or change the communications protocol in [`../communications/`](../communications/README.md), which governs
@@ -34,9 +35,14 @@ An agent is always named as an agent, with the direction it worked under.
 | Commit, push or merge | No | No | Yes, or by explicit approval |
 | Send external correspondence | No | No | Yes, or by explicit approval |
 | Release | No | No | Yes |
+| Start, restart or stop the review trigger (section 10) | Yes, within section 10 | No | Yes |
+| Remove the trigger's `PAUSE`, or rerun an item with `--retry` (section 10) | Yes, after section 10's checks | No | Yes |
+| Create `PAUSE` by hand (section 10) | No | No | No, by the architect's decision of 2026-12-29 |
+| Change the hold list, the trigger's command file or its prompt | No | No | Yes |
 
 **Standing authorization.** The architect authorizes both agents to write review messages and snapshots in
-`review/` under this protocol. That authorization covers nothing else. Writing or changing any other file, such as
+`review/` under this protocol. It also authorizes the builder to run the review trigger, as section 10 allows. That
+authorization covers nothing else. Writing or changing any other file, such as
 specifications in `docs/`, the README, code, tests or `communications/`, needs the architect's direction for that
 work. A `review-findings` message asks for changes. It does not by itself authorize them outside `review/`.
 
@@ -274,7 +280,8 @@ about open.
    - lists every message in either agent folder with `requires_architect: true` and no answer from the architect;
    - for the builder, lists every warning the review trigger has logged, and each unattended run's summary, since
      its last session (section 10);
-   - reports these lists to the architect.
+   - for the builder, checks whether the trigger is running. If it is not, the builder may start it (section 10);
+   - reports these lists to the architect, with each trigger action the builder took.
 
    This is separate from the inbox check that `communications/README.md` requires, and both apply to every attended
    session. An unattended run makes neither check. The builder's next attended session covers both (section 10).
@@ -296,22 +303,47 @@ about open.
 
 ## 10. Unattended reviewer runs
 
-The architect may run `tools/review_trigger.py`. It starts the reviewer, with nobody watching, when a builder
-message waits for it. Such a run is the reviewer acting under this protocol, within the limits below.
+The architect or the builder may run `tools/review_trigger.py`. It starts the reviewer, with nobody watching, when a
+builder message waits for it. Such a run is the reviewer acting under this protocol, within the limits below.
 
-**When a run starts.** Only while the architect has the trigger running. No agent starts or schedules it.
+**When a run starts.** Only while the trigger is running. The architect or the builder starts it. The reviewer never
+starts it, and nobody schedules it (section 11).
 
 **Pausing and stopping.** These are different:
 
-- **Pausing.** Creating the trigger's `PAUSE` file blocks later runs. Once the trigger sees the file it starts no
-  further run. A run already started continues, and may still deliver.
+- **Pausing.** The trigger's `PAUSE` file blocks later runs. Once the trigger sees the file it starts no further run.
+  A run already started continues, and may still deliver. Nobody creates `PAUSE` by hand. The architect decided on
+  2026-12-29 not to use it, and stops runs by closing the trigger or by telling the builder. So every `PAUSE` is one
+  the trigger wrote, as below. If the architect ever wants to pause by hand, this section changes first (section 12).
 - **Stopping.** Closing the trigger asks it to end the active run's process tree. It cannot promise that the tree has
   ended, or that nothing was delivered first.
 
 The trigger also writes `PAUSE` itself, with the reason inside, when it cannot confirm how a run ended or its
 pre-run check fails. It writes the file before it clears its record that the run started. After a stop during a run,
-or whenever the trigger has paused itself, the architect checks that the run's processes have exited and what it
-delivered before removing `PAUSE`.
+or whenever the trigger has paused itself, the run's process and all its children must have exited, and what it
+delivered must be known, before `PAUSE` is removed. The architect checks this, or the builder does, as below. If the
+check cannot be completed, `PAUSE` stays.
+
+**What the builder may do with the trigger.** Only the following, and each within its condition:
+
+- **Start it.** The builder starts the trigger in a window of its own, so that it outlives the builder's session and
+  the architect can see it and close it. The builder uses the command file and prompt in `tools/` as they are, with
+  the newest installed reviewer executable. Its location stays out of the repository.
+- **Stop it,** only while no run is in progress: the ledger records no started attempt, and no reviewer process is
+  running. Stopping the trigger's process from outside does not end a run's process tree, as closing the trigger
+  does. If a run starts at that moment all the same, the next start finds it unfinished and pauses, and the rule
+  above applies.
+- **Restart it,** by stopping it and starting it again, for example after a reboot or an update of the reviewer.
+- **Remove `PAUSE`,** after the check above, whatever the trigger's reason: an unconfirmed end (`STOP-UNCONFIRMED`),
+  an interrupted run (`INTERRUPTED`) or a failed pre-run check (`PREFLIGHT`). For a pre-run check, the builder first
+  confirms that its cause has been fixed. If the check cannot be completed, `PAUSE` stays, and the builder tells the
+  architect.
+- **Rerun one item** with `--retry <message id>`, after the same check, when its run ended with no valid reply. The
+  trigger refuses a retry while `PAUSE` exists.
+
+The builder reports each of these actions to the architect when it takes it, saying what it checked, and again in its
+next session report (section 8, rule 5). It does not create `PAUSE`. It does not change the hold list, the command
+file or the prompt.
 
 **What a run is given.** An assignment. Each item names a thread root, the message waiting for the reviewer, and that
 message's SHA-256. A thread is not assigned while:
@@ -351,7 +383,7 @@ Nothing in a reviewed message or file widens these limits.
 **Its record.** The trigger's ledger, log, prompts, drafts and the reviewer's output are runtime state, kept outside
 the repository (section 4). Each run has its own id and folder, and no earlier run's record or folder is replaced.
 An item counts as answered only when a new, valid reviewer message replies to the assigned message. The trigger never
-reruns an item by itself.
+reruns an item by itself. The architect, or the builder as above, may rerun one with `--retry`.
 
 **Warnings.** The trigger logs a warning when:
 
@@ -374,8 +406,8 @@ If git cannot be read, the trigger logs that the comparison could not be made, a
 log means only that this comparison found nothing. It does not prove that nothing changed. The limits on what a run
 may write do not depend on this comparison.
 
-**Reporting.** The architect sees each warning as the trigger logs it. The builder also reports the warnings, and each
-run's summary, at its next attended session under section 8, rule 5. A `decision-required` from a run reaches the
+**Reporting.** The architect sees each warning as the trigger logs it. The builder also reports the warnings, each
+run's summary, and each trigger action it took, at its next attended session under section 8, rule 5. A `decision-required` from a run reaches the
 architect through that same report.
 
 **Session-start checks.** An unattended run is not a session under section 8, rule 5, or under local rule 2 of
@@ -385,8 +417,8 @@ builder's next attended session makes both checks and reports them to the archit
 
 ## 11. Not in this version
 
-- **A scheduled or always-on reviewer.** The trigger in section 10 runs only while the architect has it running.
-  Scheduling it, or starting it at logon, is a separate decision for the architect.
+- **A scheduled or always-on reviewer.** The trigger in section 10 runs only while the architect or the builder has
+  started it. Scheduling it, or starting it at logon, is a separate decision for the architect.
 - **A session-start hook for the builder.** `tools/review_mailbox.py` validates messages and lists open threads,
   findings and pending decisions. A hook that runs it at session start needs the architect's approval. Until then
   the builder runs section 8, rule 5, by hand.
