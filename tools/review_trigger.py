@@ -41,9 +41,10 @@ Rules:
   - Blocked, ambiguous, architect-waiting and hold-listed threads are never assigned, nor any thread
     touched by a message whose bytes changed after delivery. The reviewer's `deliver --assigned
     --trigger-runtime` repeats this check, against the same hold list and history, at delivery.
-  - After each run, git is compared with before it: a new commit, or a change outside review/ that
-    `git status` shows, is reported, and so is a comparison that could not be made in whole or in
-    part, such as a listed file whose content could not be read. Ignored files,
+  - After each run, git is compared with before it: a new commit, or a change outside the review
+    mailbox's four folders that `git status` shows, review/PROTOCOL.md included, is reported, and so is a
+    comparison that could not be made in whole or in part, such as a listed file whose content could not
+    be read. Ignored files,
     changes undone before the second reading and files outside the repository are not seen.
 
 Exit codes: 0 normal, 1 refused (lock held, bad configuration), 2 usage error.
@@ -246,9 +247,24 @@ def git(repo: Path, *args):
     return out.stdout if out.returncode == 0 else None
 
 
-# What a reading records for a path outside review/ (TG-07). A digest, or one of these markers. A path
-# that git status does not list counts as CLEAN, the same as HEAD.
+# What a reading records for a path outside the review mailbox (TG-07). A digest, or one of these markers.
+# A path that git status does not list counts as CLEAN, the same as HEAD.
 CLEAN, DELETED, UNREADABLE = "clean", "deleted", "unreadable"
+
+# The mailbox: its three message folders and its snapshots. Only these are left out of the comparison, so
+# a change anywhere else under review/, PROTOCOL.md included, is seen. (From NSC, cb4cef2.)
+MAILBOX_PATHS = tuple(f"review/{f}/" for f in (*rm.FOLDERS, "snapshots"))
+
+
+def mailbox_matcher(repo: Path):
+    """A test for whether a path git lists is inside the mailbox. When git says the repository ignores case
+    (core.ignorecase, as on Windows), `review/Snapshots/x` is the same folder as `review/snapshots/x`, so the
+    test ignores case too. If git cannot say, case counts: a false warning is safer than a hidden change."""
+    ignorecase = git(repo, "config", "--bool", "core.ignorecase")
+    if ignorecase is not None and ignorecase.strip() == "true":
+        folded = tuple(p.lower() for p in MAILBOX_PATHS)
+        return lambda path: path.lower().startswith(folded)
+    return lambda path: path.startswith(MAILBOX_PATHS)
 
 
 def file_digest(p: Path):
@@ -267,13 +283,14 @@ def file_digest(p: Path):
 
 
 def git_snapshot(repo: Path):
-    """HEAD, and every changed or untracked path outside review/ with its content digest, so an edit
-    to a path that was already dirty is seen too."""
+    """HEAD, and every changed or untracked path outside the review mailbox with its content digest, so an
+    edit to a path that was already dirty is seen too."""
     head = git(repo, "rev-parse", "HEAD")
     status = git(repo, "status", "--porcelain", "-z", "--untracked-files=all")
     outside = None
     if status is not None:
         outside = {}
+        in_mailbox = mailbox_matcher(repo)
         tokens, i = status.split("\0"), 0
         while i < len(tokens):
             entry = tokens[i]
@@ -282,20 +299,20 @@ def git_snapshot(repo: Path):
                 continue
             if entry[0] in "RC" or entry[1] in "RC":
                 # With -z the original path follows a rename or copy, in the index (X) or the work tree (Y,
-                # after git add -N). A rename's source is gone, so it counts as a change outside review/
+                # after git add -N). A rename's source is gone, so it counts as a change outside the mailbox
                 # when it lies there; a copy leaves its source as it was. (NSC-NSCGEN-2026-12-29-codex-review-adopted)
                 source = tokens[i] if i < len(tokens) else ""
                 i += 1
-                if "R" in entry[:2] and source and not source.startswith("review/"):
+                if "R" in entry[:2] and source and not in_mailbox(source):
                     outside[source] = file_digest(repo / source)
             path = entry[3:]
-            if not path.startswith("review/"):
+            if not in_mailbox(path):
                 outside[path] = file_digest(repo / path)
     return {"head": head.strip() if head else None, "outside": outside}
 
 
 def compare_outside(before, after):
-    """(changed, unreadable): the paths outside review/ that changed, and those whose content could not
+    """(changed, unreadable): the paths outside the review mailbox that changed, and those whose content could not
     be compared. (None, None) if git status could not be read. A path is unreadable when both readings
     found the file and at least one could not read it; any other difference, including a deletion or a
     file git now lists or no longer lists, is a change. Changes on readable paths are always kept."""
@@ -324,11 +341,11 @@ def report_guard(runtime: Path, run_id: str, guard):
     if guard["commit"]:
         log(runtime, f"COMMIT-DETECTED run {run_id}: HEAD moved during the run. The architect is to be told.")
     if guard["outside"]:
-        log(runtime, f"CHANGED-OUTSIDE-REVIEW run {run_id}: {len(guard['outside'])} path(s) outside review/ "
-                     "changed. The architect is to be told.")
+        log(runtime, f"CHANGED-OUTSIDE-REVIEW run {run_id}: {len(guard['outside'])} path(s) outside the review "
+                     "mailbox changed. The architect is to be told.")
     missing = [name for name, v in (("HEAD", guard["commit"]), ("git status", guard["outside"])) if v is None]
     if guard["unreadable"]:
-        missing.append(f"the content of {len(guard['unreadable'])} path(s) outside review/")
+        missing.append(f"the content of {len(guard['unreadable'])} path(s) outside the review mailbox")
     if missing:
         parts = missing[0] if len(missing) == 1 else ", ".join(missing[:-1]) + " and " + missing[-1]
         log(runtime, f"GUARD-UNAVAILABLE run {run_id}: {parts} could not be read before or after the run, so "

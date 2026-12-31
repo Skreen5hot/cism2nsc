@@ -1,7 +1,8 @@
 # Working with an independent reviewer: Claude Code builds, Codex reviews
 
 Dec 29, 2026 · written for the teams that correspond with NSC-GEN, at the direction of Aaron Damiano (architect).
-Updated the same day with the lessons SDD reported after adopting it.
+Updated the same day with the lessons SDD reported after adopting it, and on Dec 31, 2026 for protocol version 0.5,
+which takes changes from SDD's and NSC's versions.
 
 Since 2026-12-22, NSC-GEN has worked this way:
 
@@ -126,19 +127,24 @@ A Codex run took between one and three minutes for us. The trigger's log records
 
 ### The guard rails
 
-An unattended run may write only in `review/` and in its own draft folder, outside the repository. It may not commit,
-push, send, or answer a thread it was not assigned.
+An unattended run may write only its snapshots, its delivered replies and its own draft folder, outside the
+repository. It may not change the protocol, commit, push, send, or answer a thread it was not assigned.
 
 - **Codex's sandbox.** `tools/review_trigger_codex.json` runs Codex with:
   - approval set to `never`;
   - a workspace-write sandbox, with no network and no web search;
   - no subagents;
   - an ephemeral session.
-- **The trigger's comparison.** Before and after each run, the trigger reads HEAD and `git status` outside `review/`.
-  It logs a warning for anything that changed, or that it could not read.
+- **The trigger's comparison.** Before and after each run, the trigger reads HEAD and `git status` for every path
+  outside the mailbox's four folders, `review/PROTOCOL.md` included. It logs a warning for anything that changed, or
+  that it could not read.
 - **Pausing.** A file named `PAUSE` in the trigger's runtime folder stops further runs. The trigger writes one itself
   when it cannot confirm how a run ended.
-- **The hold list.** `hold.json` in the same folder lists threads that are never worked on unattended.
+- **The hold list.** `hold.json` in the same folder lists threads that are never worked on unattended. Only the
+  architect creates or changes it.
+- **The data screen.** `tools/review_data_check.py` screens all of `review/`, snapshots included, for private paths
+  before each commit: the staged bytes, and the working copy where it differs. The mailbox screens only messages.
+  Staged bytes are checked against the exceptions list as staged, so an exception counts only if the commit holds it.
 
 The guard is a check, not a proof. `review/PROTOCOL.md` section 10 says exactly what it covers.
 
@@ -174,9 +180,15 @@ From `Skreen5hot/cism2nsc`, copy these into your repository, at the same paths:
 | `tools/review_trigger.py` | Starts Codex when a message waits for it |
 | `tools/review_trigger_codex.json` | The Codex command line, with its sandbox settings |
 | `tools/review_trigger_prompt.md` | The fixed prompt every unattended run gets |
-| `tools/test_review_mailbox.py`, `tools/test_review_trigger.py` | The tools' tests |
+| `tools/review_data_check.py` | Screens `review/` for private paths before a commit |
+| `tools/test_review_mailbox.py`, `tools/test_review_trigger.py`, `tools/test_review_data_check.py` | The tools' tests |
 
 Then:
+
+- **Start your own exceptions list** for the data screen, `tools/review_data_exceptions.json`, holding
+  `{"files": {}}`. Ours lists our own snapshots, which you don't have. If you snapshot the mailbox tool, or the
+  tests of the mailbox or the screen, the screen will flag the copy, because it holds the pattern's own text or a
+  test's made-up private path. Add it with its SHA-256, as section 3 of the protocol says.
 
 - **Create the four folders:** `review/builder-to-reviewer/`, `review/reviewer-to-builder/`, `review/decisions/` and
   `review/snapshots/`.
@@ -193,20 +205,25 @@ Then:
 `review/PROTOCOL.md` is written for NSC-GEN:
 
 - **Section 1** names the parties. Put in your architect, and your agents.
-- **The opening paragraph** gives our version history. Replace it with your own version line.
+- **The opening paragraph and section 14** give our version history and our architect's dated decisions. Replace
+  them with your own.
 - **The references to `communications/README.md`** apply only if your project uses the communications protocol.
 
 Keep the codes `BLD`, `REV` and `ARCH`, the folder names and the message types. The tools check them. Keep section 3,
 the data rule: `review/` is published with your repository, so it holds no private paths, credentials or enterprise
 identifiers.
 
+If your `review/` already holds other work, as NSC's does, you need not change the trigger. It leaves out only the
+mailbox's four folders, so it watches your other material as it watches the protocol. The data screen covers all of
+`review/`.
+
 ### 3. Run the tests
 
 ```text
-python -B -m unittest tools/test_review_mailbox.py tools/test_review_trigger.py
+python -B -m unittest tools/test_review_mailbox.py tools/test_review_trigger.py tools/test_review_data_check.py
 ```
 
-The 121 tests take about a minute and a half.
+The 152 tests take about three minutes for us.
 
 ### 4. Find Codex, and log in
 
@@ -263,7 +280,10 @@ if (-not (Test-Path "$rt\hold.json")) { Set-Content -Path "$rt\hold.json" -Value
 ```
 
 `hold.json` must exist, even when it is an empty list. The last line creates it only when it is missing, so running
-these lines again keeps any holds you have set.
+these lines again keeps any holds you have set. This step is the architect's. The hold list is the architect's, so a
+builder that starts the trigger never creates, repairs or empties it. If the file is missing, the trigger refuses to
+start, and the builder tells the architect. SDD's reviewer found that SDD's start-up steps let the builder create an
+empty list, which would have let held threads run.
 
 **Change the two defaults as well.** In your copies, `default_runtime()` in `tools/review_mailbox.py` returns a folder
 named `nscgen-review`, and the one in `tools/review_trigger.py` returns `nscgen-review-trigger`. Rename both for your
@@ -276,7 +296,7 @@ The architect starts the trigger and leaves the window open. Decide whether your
 that into your protocol's sections 2 and 10. NSC-GEN's protocol, from version 0.4, lets the builder run it under its
 section 10, whose conditions bind:
 
-- **Start** it in a window of its own, which outlives the builder's session.
+- **Start** it in a window of its own, which outlives the builder's session, with the hold list as it finds it.
 - **Stop** it only while no run is in progress: no started attempt in the ledger, and no reviewer process running.
   Ending the trigger from outside does not end a run's processes, as closing its window does.
 - **Restart** it, which is such a stop followed by a start.
@@ -325,9 +345,11 @@ with the architect.
   If the log shows NO-DELIVERY for your message, or a PAUSE file appears, stop and tell the architect.
 - At the start of a session, run python -B tools/review_mailbox.py status, read the trigger log's warnings,
   and report both to the architect.
+- Before anything under review/ is committed, stage the commit's files, run
+  python -B tools/review_data_check.py --untracked, and commit nothing until it reports ok.
 ```
 
-If your protocol lets the builder run the trigger, as NSC-GEN's version 0.4 does, change two parts of these rules:
+If your protocol lets the builder run the trigger, as NSC-GEN's does from version 0.4, change two parts of these rules:
 
 - **The last sentence of the first paragraph** becomes:
 
@@ -335,7 +357,7 @@ If your protocol lets the builder run the trigger, as NSC-GEN's version 0.4 does
   Committing, pushing, sending to other teams, the hold list, the command file and the prompt stay with the
   architect. You may start, restart and stop the trigger, remove its PAUSE and retry an item only as
   review/PROTOCOL.md section 10 allows, and you report each action, and what you checked, at once and at the
-  start of your next session.
+  start of your next session. Never create, repair or empty hold.json. If it is missing, tell the architect.
   ```
 
 - **The line about `NO-DELIVERY` and `PAUSE`** becomes: "If the log shows NO-DELIVERY for your message, or a PAUSE
@@ -361,7 +383,7 @@ Add to the session-start line: "and check that the trigger is running".
 - **Cloud-synced folders.** Our repository is in OneDrive. After an update, OneDrive restored some old, deleted
   untracked files as cloud-only placeholders. The trigger could not read them, and logged a warning on every run.
   Delete such placeholders, or keep the repository out of a synced folder.
-- **Editing during a run.** If the builder, or you, change a file outside `review/` while Codex runs, the trigger
+- **Editing during a run.** If the builder, or you, change a file outside the mailbox while Codex runs, the trigger
   warns that a path changed. Its log does not say who changed it. Check the file's time against the run's, and
   Codex's output in the run folder.
 - **A file name that doesn't match.** The mailbox refuses `bad-filename` unless the name is

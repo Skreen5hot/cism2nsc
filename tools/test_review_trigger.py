@@ -415,22 +415,113 @@ class Trigger(Base):
         self.assertEqual(sorted(outside), ["moved.txt", "src.txt", "z.txt"])
         self.assertEqual(outside["src.txt"], rt.DELETED)
 
-    def test_rename_into_review_records_its_source(self):
-        # A tracked file moved from outside review/ into it: the move hides the destination, but the
-        # source is gone from outside review/, and that is a change.
-        before = rt.git_snapshot(self.repo)
-        self.git("mv", "src.txt", "review/src.txt")
-        after = rt.git_snapshot(self.repo)
-        self.assertEqual(after["outside"], {"src.txt": rt.DELETED})
-        self.assertEqual(rt.guard_result(before, after)["outside"], ["src.txt"])
+    def committed(self, rel):
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / rel).write_text(f"tracked: {rel}\n")
+        self.git("add", rel)
+        self.git("commit", "-q", "-m", rel)
 
-    def test_rename_inside_review_is_not_flagged(self):
+    def fake_git(self, status, ignorecase=None):
+        # git status and core.ignorecase as given; every other git command runs for real.
+        real = rt.git
+
+        def fake(repo, *args):
+            if args[:1] == ("status",):
+                return "".join(e + "\0" for e in status)
+            if args[:2] == ("config", "--bool"):
+                return ignorecase
+            return real(repo, *args)
+        self.patch(rt, "git", fake)
+
+    def test_rename_into_the_mailbox_records_its_source(self):
+        # A tracked file moved into a mailbox folder: the move hides the destination, but the source is gone
+        # from outside the mailbox, and that is a change. review/PROTOCOL.md is outside the mailbox.
+        for src, dst in (("src.txt", "review/snapshots/X/src.txt"),
+                         ("review/PROTOCOL.md", "review/builder-to-reviewer/moved.md")):
+            with self.subTest(src=src):
+                before = rt.git_snapshot(self.repo)
+                (self.repo / dst).parent.mkdir(parents=True, exist_ok=True)
+                self.git("mv", src, dst)
+                after = rt.git_snapshot(self.repo)
+                self.assertEqual(after["outside"], {src: rt.DELETED})
+                self.assertEqual(rt.guard_result(before, after)["outside"], [src])
+                self.git("mv", dst, src)
+
+    def test_rename_inside_the_mailbox_is_not_flagged(self):
         # Before the fix, a work-tree rename inside review/ cut its source to a path outside it, a false warning.
+        self.committed("review/snapshots/OLD/a.md")
+        before = rt.git_snapshot(self.repo)
+        (self.review / "snapshots" / "NEW").mkdir(parents=True)
+        os.rename(self.review / "snapshots" / "OLD" / "a.md", self.review / "snapshots" / "NEW" / "a.md")
+        self.git("add", "-N", "review/snapshots/NEW/a.md")
+        after = rt.git_snapshot(self.repo)
+        self.assertEqual(after["outside"], {})
+        self.assertEqual(rt.guard_result(before, after)["outside"], [])
+
+    def test_rename_of_the_protocol_is_flagged_at_both_ends(self):
+        # review/PROTOCOL.md is outside the mailbox, so a work-tree rename of it is a change at both paths.
         before = rt.git_snapshot(self.repo)
         os.rename(self.review / "PROTOCOL.md", self.review / "PROTOCOL-old.md")
         self.git("add", "-N", "review/PROTOCOL-old.md")
         after = rt.git_snapshot(self.repo)
-        self.assertEqual(after["outside"], {})
+        self.assertEqual(rt.guard_result(before, after)["outside"], ["review/PROTOCOL-old.md", "review/PROTOCOL.md"])
+
+    def test_only_the_mailbox_folders_are_left_out(self):
+        # From NSC: only the mailbox's four folders are left out. The protocol and anything else under
+        # review/ are compared like any other path.
+        before = rt.git_snapshot(self.repo)
+        mailbox = ["review/builder-to-reviewer/m.md", "review/reviewer-to-builder/m.md",
+                   "review/decisions/m.md", "review/snapshots/X/m.md"]
+        seen = ["review/PROTOCOL.md", "review/other/A.json", "review/new.md"]
+        for rel in mailbox + seen:
+            (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / rel).write_text("written during the run\n")
+        after = rt.git_snapshot(self.repo)
+        changed = rt.guard_result(before, after)["outside"]
+        for rel in seen:
+            self.assertIn(rel, changed)
+        for rel in mailbox:
+            self.assertNotIn(rel, changed)
+
+    def test_a_rename_out_of_the_mailbox_is_seen_at_its_destination(self):
+        self.committed("review/snapshots/OLD/a.md")
+        before = rt.git_snapshot(self.repo)
+        (self.repo / "review/other").mkdir(parents=True, exist_ok=True)
+        self.git("mv", "review/snapshots/OLD/a.md", "review/other/a.md")
+        after = rt.git_snapshot(self.repo)
+        self.assertEqual(rt.guard_result(before, after)["outside"], ["review/other/a.md"])
+
+    def test_a_copy_into_the_mailbox_leaves_its_source_unchanged(self):
+        # git lists a copy with its source, which the copy did not change. A rename in the work tree (Y is R)
+        # still records its source.
+        self.committed("review/other/A.json")
+        before = rt.git_snapshot(self.repo)
+        self.fake_git(["C  review/snapshots/P/A.json", "review/other/A.json"])
+        self.assertEqual(rt.guard_result(before, rt.git_snapshot(self.repo))["outside"], [])
+        self.unpatch(rt, "git")
+        self.fake_git([" R review/snapshots/P/B.md", "review/PROTOCOL.md"])
+        self.assertEqual(rt.guard_result(before, rt.git_snapshot(self.repo))["outside"], ["review/PROTOCOL.md"])
+
+    def test_mailbox_case_follows_core_ignorecase(self):
+        # With core.ignorecase, review/Snapshots is the mailbox's review/snapshots. Without it, or when git
+        # cannot say, case counts. A sibling and a file named like a folder stay outside either way.
+        alias, others = "review/Snapshots/X/a.md", ["review/snapshots-extra/a.md", "review/snapshots"]
+        for ignorecase, alias_inside in (("true\n", True), ("false\n", False), (None, False)):
+            with self.subTest(ignorecase=ignorecase):
+                self.fake_git(["?? " + alias] + ["?? " + p for p in others], ignorecase)
+                outside = rt.git_snapshot(self.repo)["outside"]
+                self.unpatch(rt, "git")
+                self.assertEqual(alias not in outside, alias_inside)
+                for p in others:
+                    self.assertIn(p, outside)
+
+    @unittest.skipUnless(os.name == "nt", "folders ignore case on Windows")
+    def test_a_snapshot_written_through_another_case_is_in_the_mailbox(self):
+        # As NSC reproduced it: the folder exists as review/Snapshots, and a run writes review/snapshots/X/a.md.
+        before = rt.git_snapshot(self.repo)
+        (self.review / "Snapshots" / "X").mkdir(parents=True)
+        (self.repo / "review/snapshots/X/a.md").write_text("a snapshot\n")
+        after = rt.git_snapshot(self.repo)
         self.assertEqual(rt.guard_result(before, after)["outside"], [])
 
     def test_unreadable_dirty_file_beside_a_readable_change(self):
@@ -448,9 +539,9 @@ class Trigger(Base):
         run = next(iter(self.ledger()["runs"].values()))
         self.assertEqual(run["guard"], {"commit": False, "outside": ["src.txt"], "unreadable": ["locked.txt"]})
         self.assertIn("CHANGED-OUTSIDE-REVIEW", self.logtext())
-        self.assertIn("1 path(s) outside review/ changed", self.logtext())
+        self.assertIn("1 path(s) outside the review mailbox changed", self.logtext())
         self.assertIn("GUARD-UNAVAILABLE", self.logtext())
-        self.assertIn("the content of 1 path(s) outside review/ could not be read", self.logtext())
+        self.assertIn("the content of 1 path(s) outside the review mailbox could not be read", self.logtext())
 
     def test_deletion_is_a_change_not_a_failed_read(self):
         # TG-07 control: a deletion during the run is a change; one before the run, still deleted, is none.

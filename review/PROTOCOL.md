@@ -1,13 +1,8 @@
 # Internal review protocol: NSC-GEN
 
-Version 0.4, approved by the architect on 2026-12-29. It lets the builder start, restart and stop the review trigger,
-remove the trigger's `PAUSE`, and rerun an item with `--retry`, each within section 10. Nobody creates `PAUSE` by hand.
-It changes sections 2, 8, 10 and 11, and nothing else from version 0.3.1. It was proposed in `BLD-2026-12-29-010`,
-revised in `BLD-2026-12-29-012` and `BLD-2026-12-29-013`, and accepted by the reviewer in `REV-2026-12-29-009`. The
-approved text is this file at commit `bc80b38`, and this file differs from it only in this paragraph. Version 0.3.1,
-this file at commit `198aaef`, is kept at `snapshots/BLD-2026-12-29-011/review/PROTOCOL.md`. Version 0.3 is kept at
-`snapshots/BLD-2026-12-24-001/review/PROTOCOL.md`, version 0.2 at `snapshots/BLD-2026-12-22-003/review/PROTOCOL.md`,
-and version 0.1 at `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md`.
+Version 0.5, proposed on 2026-12-31 and not yet approved. Until the architect approves it, version 0.4 applies: this
+file at commit `ce39dca`. Section 14 lists every version, where each is kept, and the architect's decisions that this
+text states as rules.
 
 This protocol governs review between NSC-GEN's builder and its reviewer. It is internal to this project. It does not
 replace or change the communications protocol in [`../communications/`](../communications/README.md), which governs
@@ -29,7 +24,7 @@ An agent is always named as an agent, with the direction it worked under.
 |---|:---:|:---:|:---:|
 | Write implementation code | Yes | No | Yes |
 | Request a review | Yes | Yes | Yes |
-| Write review messages and snapshots in `review/` | Yes | Yes | Yes |
+| Write review messages and snapshots in the mailbox (section 4) | Yes | Yes | Yes |
 | Issue findings | No | Yes | Yes |
 | Close a finding | No | Yes | Yes |
 | Decide architecture, scope or policy | No | No | Yes |
@@ -39,20 +34,23 @@ An agent is always named as an agent, with the direction it worked under.
 | Release | No | No | Yes |
 | Start, restart or stop the review trigger (section 10) | Yes, within section 10 | No | Yes |
 | Remove the trigger's `PAUSE`, or rerun an item with `--retry` (section 10) | Yes, after section 10's checks | No | Yes |
-| Create `PAUSE` by hand (section 10) | No | No | No, by the architect's decision of 2026-12-29 |
-| Change the hold list, the trigger's command file or its prompt | No | No | Yes |
+| Create `PAUSE` by hand (section 10) | No | No | No (section 10) |
+| Create or change the hold list, the trigger's command file or its prompt | No | No | Yes |
+| Add an entry to the data screen's exceptions list (section 3) | Yes, in a `review-request` that names it | No | Yes |
 
-**Standing authorization.** The architect authorizes both agents to write review messages and snapshots in
-`review/` under this protocol. It also authorizes the builder to run the review trigger, as section 10 allows. That
-authorization covers nothing else. Writing or changing any other file, such as
-specifications in `docs/`, the README, code, tests or `communications/`, needs the architect's direction for that
-work. A `review-findings` message asks for changes. It does not by itself authorize them outside `review/`.
+**Standing authorization.** The architect authorizes both agents to write review messages and snapshots in the
+mailbox (section 4) under this protocol. It also authorizes the builder to run the review trigger, as section 10
+allows, and to propose exceptions to the data screen, as section 3 allows. That authorization covers nothing else.
+Writing or changing any other file, such as this protocol, specifications in `docs/`, the README, code, tests or
+`communications/`, needs the architect's direction for that work. A `review-findings` message asks for changes. It
+does not by itself authorize them outside the mailbox.
 
 **Unattended runs.** For the reviewer, the standing authorization also covers an unattended run, within section 10.
-Such a run writes in exactly two places:
+Such a run writes in exactly three places:
 
 - its own draft folder, which is outside the repository;
-- `review/`: snapshots, and its replies to its assigned messages, including a `decision-required` to the
+- `review/snapshots/`, for the bytes its replies cite;
+- `review/reviewer-to-builder/`: its replies to its assigned messages, including a `decision-required` to the
   architect, each delivered by the mailbox tool.
 
 Delivery into this mailbox is not sending in the sense of the table above: nothing leaves the repository. The
@@ -76,7 +74,23 @@ Everything in `review/` is published with the repository. It holds generic data 
 
 **Before delivery.** The sender checks every message and snapshot against this rule before writing it into a
 message folder. Where restricted evidence matters, the message says only that the architect holds it privately. It
-does not say what or where it is.
+does not say what or where it is. The mailbox tool refuses a message that holds a private path. It does not look at
+snapshots.
+
+**Before commit.** `python -B tools/review_data_check.py --untracked` screens every file under `review/`, snapshots
+included, for private paths: the bytes staged for the commit, and the working copy where it differs. It is run once
+the commit's files are staged, and nothing under `review/` is committed until it reports `ok`. Its output names
+files, never the text that matched.
+
+- **Exceptions.** A file that matches only because it holds the screen's own pattern, or a test's synthetic marker,
+  such as a snapshot of the mailbox tool or of the tests of the mailbox or the screen, may be listed in
+  `tools/review_data_exceptions.json` with its SHA-256. It then passes only while its bytes match. Staged bytes are
+  checked against the list as staged, and working copies against the working list, so an exception counts for a
+  commit only when that commit holds it. The builder adds an entry only in a `review-request` that names the file and
+  says what matched, so that the reviewer checks it before the architect approves the commit.
+- **What it does not see.** The screen finds paths only. It does not find names, identifiers, credentials or private
+  data, and it does not read binary files, which it lists. It cannot show that an exception was reviewed: the
+  `review-request` that named it is the record. It supplements the sender's check, and never replaces it.
 
 **If restricted data reaches `review/`:**
 
@@ -98,6 +112,9 @@ review/
   decisions/                the architect's decisions
   snapshots/                bytes under review, kept by message id (section 6)
 ```
+
+**The mailbox** is the four folders: the two agent folders, `decisions/` and `snapshots/`. This file is not part of
+it. The review trigger watches every path outside the mailbox, this file included (section 10).
 
 Each agent writes only in its own outgoing folder, whoever the message is for:
 
@@ -122,8 +139,8 @@ in that zone.
 - The slug is short and lowercase (`a-z`, `0-9`, `-`).
 - A file is always created new and never overwrites. If the name exists, the sender takes the next number.
 
-**Transition.** The four messages written under version 0.1 keep their names, without the code. Their ids are
-unchanged and replies cite them as usual.
+**Older names.** Four messages from version 0.1 have names without the code (section 14). Their ids are unchanged,
+and replies cite them as usual.
 
 **Header:**
 
@@ -297,7 +314,7 @@ about open.
 ## 9. Git
 
 - Messages, decisions and snapshots are tracked. They are committed with the architect's approval, in the same way
-  as external messages. One commit may hold several messages.
+  as external messages. One commit may hold several messages. The data screen reports `ok` first (section 3).
 - `review/` is stored byte for byte. `.gitattributes` has `review/** -text`, as it has `communications/** -text`, so
   that a digest computed on one machine holds on another.
 - Messages are only ever added as new files, under names that include the sender, so two parties never write the
@@ -314,9 +331,9 @@ starts it, and nobody schedules it (section 11).
 **Pausing and stopping.** These are different:
 
 - **Pausing.** The trigger's `PAUSE` file blocks later runs. Once the trigger sees the file it starts no further run.
-  A run already started continues, and may still deliver. Nobody creates `PAUSE` by hand. The architect decided on
-  2026-12-29 not to use it, and stops runs by closing the trigger or by telling the builder. So every `PAUSE` is one
-  the trigger wrote, as below. If the architect ever wants to pause by hand, this section changes first (section 12).
+  A run already started continues, and may still deliver. Nobody creates `PAUSE` by hand. The architect stops runs
+  by closing the trigger or by telling the builder. So every `PAUSE` is one the trigger wrote, as below, and its text
+  says why. Pausing by hand would need a change to this section first (section 12).
 - **Stopping.** Closing the trigger asks it to end the active run's process tree. It cannot promise that the tree has
   ended, or that nothing was delivered first.
 
@@ -330,7 +347,9 @@ check cannot be completed, `PAUSE` stays.
 
 - **Start it.** The builder starts the trigger in a window of its own, so that it outlives the builder's session and
   the architect can see it and close it. The builder uses the command file and prompt in `tools/` as they are, with
-  the newest installed reviewer executable. Its location stays out of the repository.
+  the newest installed reviewer executable. Its location stays out of the repository. The builder uses the hold list
+  as it finds it. If `hold.json` is missing or is not a valid list, the trigger refuses to start. The builder does not
+  create, repair or empty it. It tells the architect, and the trigger stays stopped until the architect has set it.
 - **Stop it,** only while no run is in progress: the ledger records no started attempt, and no reviewer process is
   running. Stopping the trigger's process from outside does not end a run's process tree, as closing the trigger
   does. If a run starts at that moment all the same, the next start finds it unfinished and pauses, and the rule
@@ -364,7 +383,7 @@ again, against the trigger's current hold list and digest history, read without 
 
 **What a run may do.** Only what section 2 allows the reviewer, and only for its assigned messages:
 
-- review them, and write snapshots in `review/`;
+- review them, and write snapshots in `review/snapshots/`;
 - write drafts in its own draft folder, outside the repository;
 - deliver each reply, including a `decision-required` to the architect, with
   `tools/review_mailbox.py deliver --assigned --trigger-runtime`, which makes the delivery check above.
@@ -374,8 +393,8 @@ Its `author` field says that the message came from an unattended run started by 
 **What a run may not do:**
 
 - answer a thread that is not assigned;
-- change any file outside `review/` and its own draft folder: not the trigger's ledger, log, hold list or other runtime
-  files, not other runs' folders, and no implementation edits;
+- change any file other than its snapshots, its delivered replies and its own draft folder: not this protocol, not the
+  trigger's ledger, log, hold list or other runtime files, not other runs' folders, and no implementation edits;
 - commit or push;
 - send anything outside this mailbox, including anything to the communications repository;
 - decide anything that section 2 leaves to the architect.
@@ -390,15 +409,17 @@ reruns an item by itself. The architect, or the builder as above, may rerun one 
 **Warnings.** The trigger logs a warning when:
 
 - HEAD moves during a run;
-- the comparison below finds a change outside `review/` during a run;
+- the comparison below finds a change outside the mailbox during a run;
 - the comparison could not be made, in whole or in part;
 - the reviewer delivers a message that is invalid or answers no assigned message;
 - a delivered message's bytes change;
 - the end of a run cannot be confirmed. The trigger then also pauses itself.
 
 **What the comparison covers.** Before and after each run, the trigger reads HEAD, and `git status` for paths
-outside `review/`: tracked changes, and untracked files that git does not ignore, each with a digest of its content.
-It then compares the two readings. It does not see:
+outside the mailbox (section 4), this file included: tracked changes, and untracked files that git does not ignore,
+each with a digest of its content. A file renamed into the mailbox counts as a change at its old path. Where git
+ignores case in paths, as on Windows, so does the trigger in telling what is inside the mailbox. It then compares the
+two readings. It does not see:
 
 - ignored files;
 - a change undone before the second reading;
@@ -414,8 +435,7 @@ architect through that same report.
 
 **Session-start checks.** An unattended run is not a session under section 8, rule 5, or under local rule 2 of
 `communications/README.md`. It makes neither check, and it has no access to the communications repository. The
-builder's next attended session makes both checks and reports them to the architect. The architect decided this on
-2026-12-23.
+builder's next attended session makes both checks and reports them to the architect.
 
 ## 11. Not in this version
 
@@ -428,5 +448,67 @@ builder's next attended session makes both checks and reports them to the archit
 ## 12. Changing this protocol
 
 A change is proposed as a `review-request` on this file, reviewed under this protocol, and approved by the
-architect. Each approved version records its number and date at the top, and the previous version is kept in
-`snapshots/`.
+architect. Each approved version records its number and date at the top. Section 14 records the version, the review
+that accepted it, and where the previous version is kept: at the commit that approved it, or in `snapshots/`. A
+commit on the main branch keeps its bytes, as section 6 relies on, so a copy in `snapshots/` is not needed. A decision
+of the architect's that changes a rule is written into the rule, and its date into section 14.
+
+## 13. The tools
+
+| File | What it does |
+|---|---|
+| `tools/review_mailbox.py` | Checks messages, delivers them without overwriting, and derives the threads, findings and pending decisions (`status`) |
+| `tools/review_trigger.py` | Starts the reviewer for waiting messages, records each attempt, and compares git before and after each run (section 10) |
+| `tools/review_trigger_codex.json` | The command that starts the reviewer. The architect's (section 2) |
+| `tools/review_trigger_prompt.md` | The prompt each unattended run is given. The architect's (section 2) |
+| `tools/review_data_check.py` | The data screen (section 3) |
+| `tools/review_data_exceptions.json` | The data screen's exceptions, each with its SHA-256 (section 3) |
+| `tools/test_review_mailbox.py`, `tools/test_review_trigger.py`, `tools/test_review_data_check.py` | Their tests |
+
+The tools need Python 3 with PyYAML, and git. The tests run with
+`python -B -m unittest tools/test_review_mailbox.py tools/test_review_trigger.py tools/test_review_data_check.py`.
+The trigger's ledger, log, hold list and runs, and the mailbox's scan state, are kept in runtime folders outside the
+repository (section 4). [`docs/CODEX-REVIEW-GUIDE.md`](../docs/CODEX-REVIEW-GUIDE.md) says how to set all of this up
+in another repository.
+
+## 14. History
+
+This section is a record. The rules are in sections 1 to 13.
+
+**Versions.**
+
+| Version | Status | Reviewed in | Kept at |
+|---|---|---|---|
+| 0.1 | Draft, 2026-12-22, never approved | `BLD-2026-12-22-001` | `snapshots/BLD-2026-12-22-001/review/PROTOCOL.md` |
+| 0.2 | Draft, 2026-12-22, never approved | `BLD-2026-12-22-003` | `snapshots/BLD-2026-12-22-003/review/PROTOCOL.md` |
+| 0.3 | Approved 2026-12-24 | `BLD-2026-12-23-009`, `BLD-2026-12-23-012`; accepted in `REV-2026-12-23-011` | `snapshots/BLD-2026-12-24-001/review/PROTOCOL.md` |
+| 0.3.1 | Approved 2026-12-24. States the form of a finding id (section 7) | `BLD-2026-12-24-023`, `BLD-2026-12-24-024`; accepted in `REV-2026-12-24-021` | `snapshots/BLD-2026-12-29-011/review/PROTOCOL.md`; commit `198aaef` |
+| 0.4 | Approved 2026-12-29. The builder runs the trigger (sections 2, 8, 10 and 11) | `BLD-2026-12-29-010`, `-012`, `-013`; accepted in `REV-2026-12-29-009` | Commit `ce39dca` |
+| 0.5 | Proposed 2026-12-31 | `BLD-2026-12-31-001` | This file |
+
+For each approved version, the approved text is the reviewed snapshot or draft commit, and the kept copy differs from
+it only in its version paragraph.
+
+**What version 0.5 changes.** From SDD's and NSC's versions of this protocol, which began as version 0.3.1:
+
+- the trigger watches every path outside the mailbox, this file included, with the source of a rename into it, and
+  ignores case where git does (sections 4 and 10; from NSC);
+- the data screen for all of `review/` before a commit, with its exceptions list (sections 2, 3, 9 and 13; from SDD);
+- the builder never creates or repairs the hold list (sections 2 and 10; from a finding of SDD's reviewer);
+- the history and the architect's dated decisions move here, out of the rules (this section).
+
+**The architect's decisions in the rules.**
+
+| Date | Decision | Rule |
+|---|---|---|
+| 2026-12-23 | An unattended run is not a session. The builder's next attended session makes both session-start checks | Section 10, "Session-start checks" |
+| 2026-12-29 | The builder may start, restart and stop the trigger, remove the trigger's `PAUSE` and rerun an item, within section 10 | Sections 2 and 10 |
+| 2026-12-29 | Nobody creates `PAUSE` by hand. The architect stops runs by closing the trigger or by telling the builder | Sections 2 and 10, "Pausing and stopping" |
+
+**Older names.** These four messages, written under version 0.1, have names without the sender's code. The mailbox
+tool accepts them by these names only:
+
+- `builder-to-reviewer/2026-12-22-001-protocol-review-request.md`
+- `builder-to-reviewer/2026-12-22-002-evidence-graph-reply-revision.md`
+- `reviewer-to-builder/2026-12-22-001-evidence-graph-reply-review-001.md`
+- `reviewer-to-builder/2026-12-22-002-protocol-review-findings.md`
