@@ -1,8 +1,9 @@
 # Internal review protocol: NSC-GEN
 
-Version 0.5, proposed on 2026-12-31 and not yet approved. Until the architect approves it, version 0.4 applies: this
-file at commit `ce39dca`. Section 14 lists every version, where each is kept, and the architect's decisions that this
-text states as rules.
+Version 0.5, approved by the architect on 2026-12-31. It was proposed in `BLD-2026-12-31-001`, revised in
+`BLD-2026-12-31-002`, and accepted by the reviewer in `REV-2026-12-31-002`. The approved text is this file at commit
+`b0e4edd`, and this file differs from it only in this paragraph and in section 14's row for version 0.5. Section 14
+lists every version, where each is kept, and the architect's decisions that this text states as rules.
 
 This protocol governs review between NSC-GEN's builder and its reviewer. It is internal to this project. It does not
 replace or change the communications protocol in [`../communications/`](../communications/README.md), which governs
@@ -484,7 +485,7 @@ This section is a record. The rules are in sections 1 to 13.
 | 0.3 | Approved 2026-12-24 | `BLD-2026-12-23-009`, `BLD-2026-12-23-012`; accepted in `REV-2026-12-23-011` | `snapshots/BLD-2026-12-24-001/review/PROTOCOL.md` |
 | 0.3.1 | Approved 2026-12-24. States the form of a finding id (section 7) | `BLD-2026-12-24-023`, `BLD-2026-12-24-024`; accepted in `REV-2026-12-24-021` | `snapshots/BLD-2026-12-29-011/review/PROTOCOL.md`; commit `198aaef` |
 | 0.4 | Approved 2026-12-29. The builder runs the trigger (sections 2, 8, 10 and 11) | `BLD-2026-12-29-010`, `-012`, `-013`; accepted in `REV-2026-12-29-009` | Commit `ce39dca` |
-| 0.5 | Proposed 2026-12-31 | `BLD-2026-12-31-001` | This file |
+| 0.5 | Approved 2026-12-31. Watches all but the mailbox, screens `review/`, keeps the history here | `BLD-2026-12-31-001`, `-002`; accepted in `REV-2026-12-31-002` | This file; approved text at commit `b0e4edd` |
 
 For each approved version, the approved text is the reviewed snapshot or draft commit, and the kept copy differs from
 it only in its version paragraph.
